@@ -30,9 +30,13 @@ public class MasterKeyTest {
 
 	/* An mkey value as the daemon writes it, with no further derivation parameters. */
 	private static byte[] value(final byte[] salt, final int method, final int rounds) {
-		final ByteBuffer value = ByteBuffer.allocate(1 + CRYPTED.length + 1 + salt.length + 2 * Integer.BYTES + 1);
+		return value(CRYPTED, salt, method, rounds);
+	}
 
-		value.order(ByteOrder.LITTLE_ENDIAN).put((byte) CRYPTED.length).put(CRYPTED)
+	private static byte[] value(final byte[] crypted, final byte[] salt, final int method, final int rounds) {
+		final ByteBuffer value = ByteBuffer.allocate(1 + crypted.length + 1 + salt.length + 2 * Integer.BYTES + 1);
+
+		value.order(ByteOrder.LITTLE_ENDIAN).put((byte) crypted.length).put(crypted)
 			.put((byte) salt.length).put(salt).putInt(method).putInt(rounds).put((byte) 0);
 
 		return value.array();
@@ -63,5 +67,14 @@ public class MasterKeyTest {
 		assertEquals("its master key has a salt of 16 bytes", refusal(value(new byte[16], SHA512, ROUNDS)));
 		assertEquals("its master key asks for 0 rounds", refusal(value(SALT, SHA512, 0)));
 		assertEquals("its master key asks for 4294967295 rounds", refusal(value(SALT, SHA512, -1)));
+	}
+
+	@Example
+	public void shouldRefuseAnEncryptedMasterKeyThatCouldNeverDecrypt() {
+		for (final int length : new int[] {0, 47, 64}) {
+			assertEquals("its master key is " + length + " bytes encrypted, where it is always 48",
+				refusal(value(new byte[length], SALT, SHA512, ROUNDS))
+			);
+		}
 	}
 }

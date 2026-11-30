@@ -123,4 +123,44 @@ public class LegacyKeyTest {
 	public void shouldNeverPrintTheSecret() {
 		assertEquals("LegacyKey[hidden]", LegacyKey.parse(COMPRESSED_TWO).toString());
 	}
+
+	@Example
+	public void shouldTakeEverySecretBetweenOneAndTheOrderOfTheCurveAndWipeTheRest() {
+		final byte[] order = HexFormat.of().parseHex(
+			"FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEBAAEDCE6AF48A03BBFD25E8CD0364141"
+		);
+		final byte[] belowOrder = order.clone();
+
+		belowOrder[belowOrder.length - 1]--;
+
+		for (final byte[] allowed : new byte[][] {TWO.clone(), belowOrder}) {
+			assertArrayEquals(allowed, LegacyKey.of(allowed.clone(), true).secret());
+		}
+
+		final byte[] one = new byte[32];
+
+		one[31] = 1;
+
+		final byte[] above = HexFormat.of().parseHex("FF".repeat(32));
+
+		for (final byte[] refused : new byte[][] {new byte[32], one, order, above}) {
+			assertThrows(LegacyKey.OffTheCurve.class, () -> LegacyKey.of(refused, true));
+			assertArrayEquals(new byte[32], refused, "a refused secret is wiped");
+		}
+	}
+
+	/* The public key is worked out once, when the key is made, so the address is still known once the secret is
+	   wiped, and a copy handed out cannot change the key's own. */
+	@Example
+	public void shouldKeepThePublicKeyItWorkedOutWhenMade() {
+		final LegacyKey key = LegacyKey.parse(COMPRESSED_TWO);
+		final String address = key.address();
+		final byte[] publicKey = key.publicKey();
+
+		key.wipe();
+		key.publicKey()[0] ^= 1;
+
+		assertEquals(address, key.address());
+		assertArrayEquals(publicKey, key.publicKey());
+	}
 }

@@ -16,7 +16,8 @@
 
 """Builds the Berkeley DB 4.8 wallets the legacy reader is tested against.
 
-Needs db4.8_load on the PATH and Python's cryptography package. The keys are made up and never held
+Needs Berkeley DB 4.8's db_load, as db4.8_load on the PATH or wherever DB_LOAD names it (Homebrew's berkeley-db@4
+calls it db_load), and Python's cryptography package. The keys are made up and never held
 coins. Small pages force the btree to grow internal pages, and the large values force overflow pages.
 The plain and encrypted wallets carry the records the legacy daemon writes (walletdb.cpp), with real
 throwaway keys, encrypted as its crypter.cpp encrypts them. Beside each go the addresses its keys give
@@ -24,6 +25,7 @@ and the keys themselves, worked out here rather than by the reader under test.
 """
 
 import hashlib
+import os
 import struct
 import subprocess
 import sys
@@ -35,6 +37,10 @@ from cryptography.hazmat.primitives.ciphers import Cipher, algorithms, modes
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 
 HERE = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(__file__).parent
+DB_LOAD = os.environ.get("DB_LOAD", "db4.8_load")
+# The wallets to build, by name without .dat; none named builds them all. Naming them keeps the others' bytes as they
+# are, as Berkeley DB writes a wallet differently every time even from the same records.
+ONLY = set(sys.argv[2:])
 
 UNCOMPRESSED = bytes.fromhex(
 	"04b36556d4e6822708431cce73eaf447a0ec89a8ae6eb48aa412cb5b56bb6410"
@@ -50,6 +56,8 @@ WALLET_VERSION = 61000
 # The encrypted wallet's passphrase, with a letter outside ASCII, as the daemon hashed the passphrase's UTF-8.
 PASSPHRASE = "Unigrid tëst passphrase".encode()
 ROUNDS = 144109
+# A short passphrase with one letter outside ASCII, whose UTF-8 is longer than Java first makes room for.
+SHORT_PASSPHRASE = "këy12345".encode()
 
 # What the daemon writes around a secret in DER (key.cpp, ec_privkey_export_der), before it and after it up to
 # the public key; only what comes before the secret is ever read back.
@@ -118,9 +126,9 @@ def encrypt(key_bytes, iv, data):
 	return encryptor.update(padder.update(data) + padder.finalize()) + encryptor.finalize()
 
 
-def passphrase_key(salt):
+def passphrase_key(salt, passphrase=PASSPHRASE):
 	"""EVP_BytesToKey with SHA-512: the key and IV the master key is encrypted under."""
-	digest = hashlib.sha512(PASSPHRASE + salt).digest()
+	digest = hashlib.sha512(passphrase + salt).digest()
 	for _ in range(ROUNDS - 1):
 		digest = hashlib.sha512(digest).digest()
 	return digest[:32], digest[32:48]
@@ -150,10 +158,17 @@ def master_key(name):
 	return hashlib.sha256(f"{name}/master".encode()).digest(), hashlib.sha256(f"{name}/salt".encode()).digest()[:8]
 
 
-def mkey_record(master, salt):
+def mkey_record(master, salt, passphrase=PASSPHRASE, number=1):
 	"""The master key encrypted under the passphrase, with the salt, method 0 (SHA-512) and the rounds."""
-	return key("mkey", struct.pack("<I", 1)), compact(encrypt(*passphrase_key(salt), master)) \
+	return key("mkey", struct.pack("<I", number)), compact(encrypt(*passphrase_key(salt, passphrase), master)) \
 		+ compact(salt) + struct.pack("<II", 0, ROUNDS) + compact(b"")
+
+
+def write_keys(name, keys):
+	"""The addresses and keys of a small wallet, a line each, as legacy_wallet writes them beside a large one."""
+	lines = sorted((address(public_key), secret.hex(), len(public_key) == 33) for secret, public_key in keys)
+	(HERE / f"{name}.keys").write_text(
+		"".join(f"{a} {s} {'compressed' if c else 'uncompressed'}\n" for a, s, c in lines))
 
 
 def legacy_records(name, encrypted, used, pool):
@@ -211,6 +226,51 @@ def damaged_key_wallet():
 	load("damaged-key.dat", dump(512, [ckey, mkey_record(master, salt)]))
 
 
+def duplicate_key_wallet():
+	"""A key kept both plain and encrypted, with the master key, which the daemon refused to load (DB_CORRUPT)."""
+	master, salt = master_key("duplicate-key")
+	secret, public_key = own_key("duplicate-key", 3)
+	load("duplicate-key.dat", dump(512, [key_record(3, secret, public_key, None),
+		key_record(3, secret, public_key, master), mkey_record(master, salt)]))
+
+
+def stale_ckey_wallet():
+	"""A plain key beside an encrypted one for the same public key, and no master key: two records for one key."""
+	master, _ = master_key("stale-ckey")
+	secret, public_key = own_key("stale-ckey", 3)
+	load("stale-ckey.dat", dump(512, [key_record(3, secret, public_key, None),
+		key_record(3, secret, public_key, master)]))
+
+
+def two_master_keys_wallet():
+	"""An encrypted wallet with two master keys, the first under another passphrase, so only the second opens."""
+	master, salt = master_key("two-master-keys")
+	other, other_salt = master_key("two-master-keys/other")
+	keys = [own_key("two-master-keys", n) for n in range(1, 3)]
+	records = [key_record(n, secret, public_key, master) for n, (secret, public_key) in enumerate(keys, start=1)]
+	load("two-master-keys.dat", dump(512, records + [mkey_record(other, other_salt, b"another passphrase", 1),
+		mkey_record(master, salt, PASSPHRASE, 2)]))
+	write_keys("two-master-keys", keys)
+
+
+def short_passphrase_wallet():
+	"""An encrypted wallet whose passphrase is short and not all ASCII."""
+	master, salt = master_key("short-passphrase")
+	secret, public_key = own_key("short-passphrase", 1)
+	load("short-passphrase.dat", dump(512, [key_record(1, secret, public_key, master),
+		mkey_record(master, salt, SHORT_PASSPHRASE)]))
+	write_keys("short-passphrase", [(secret, public_key)])
+
+
+def later_refused_wallet():
+	"""A plain wallet whose first key reads, while the one after it holds another key's secret, so it is refused
+	only once the first has been made: the first has to be wiped then."""
+	first, second = sorted((own_key("later-refused", n) for n in (1, 2)), key=lambda pair: compact(pair[1]))
+	stranger, _ = own_key("later-refused", 3)
+	load("later-refused.dat", dump(512, [key_record(3, *first, None), key_record(2, stranger, second[1], None)]))
+	write_keys("later-refused", [first, second])
+
+
 def dump(pagesize, entries):
 	lines = ["VERSION=3", "format=bytevalue", "database=main", "type=btree",
 		f"db_pagesize={pagesize}", "HEADER=END"]
@@ -220,9 +280,11 @@ def dump(pagesize, entries):
 
 
 def load(name, text, *options):
+	if ONLY and name.removesuffix(".dat") not in ONLY:
+		return
 	target = HERE / name
 	target.unlink(missing_ok=True)
-	subprocess.run(["db4.8_load", *options, str(target)], input=text.encode(), check=True)
+	subprocess.run([DB_LOAD, *options, str(target)], input=text.encode(), check=True)
 
 
 load("wallet.dat", dump(512, records()))
@@ -233,3 +295,8 @@ legacy_wallet("plain-wallet", encrypted=False)
 legacy_wallet("encrypted-wallet", encrypted=True)
 bad_hash_wallet()
 damaged_key_wallet()
+duplicate_key_wallet()
+stale_ckey_wallet()
+two_master_keys_wallet()
+short_passphrase_wallet()
+later_refused_wallet()

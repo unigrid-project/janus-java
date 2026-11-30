@@ -19,11 +19,16 @@ package org.unigrid.janus.core.legacy;
 import java.nio.BufferUnderflowException;
 import java.nio.ByteBuffer;
 import java.nio.CharBuffer;
+import java.nio.charset.CharsetEncoder;
+import java.nio.charset.CoderResult;
+import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
 import java.util.function.Supplier;
@@ -31,7 +36,13 @@ import org.bitcoinj.base.Sha256Hash;
 
 /**
  * The private keys a legacy wallet.dat holds for the addresses asked for. Only their records and the master keys are
- * copied out of the file, so no other secret of the wallet reaches memory, and every copy is wiped once read.
+ * copied out of the file, so no other secret of the wallet reaches memory, and every copy made here is wiped once
+ * read, or when reading fails.
+ * <p>
+ * Two copies are out of reach. The JCA keeps the master key, and the key made from the passphrase, as
+ * {@link LegacyCrypter} says: once per master key, not once per private key. And bitcoinj turns each secret into a
+ * {@code BigInteger} when it works out its public key ({@code ECKey.fromPrivate}), which cannot be wiped. Both stay in
+ * memory until it is reused.
  */
 public final class WalletKeys {
 	private static final String MASTER_KEY = "mkey";
@@ -40,9 +51,28 @@ public final class WalletKeys {
 	private static final String OLD_KEY = "wkey";
 	private static final int COMPRESSED_SIZE = 33;
 	private static final int HASH_SIZE = 32;
+	private static final String WALLET_DAT = "wallet.dat";
+	private static final String CUT_SHORT = "a record is cut short";
+	private static final String NO_MASTER_KEY = "it holds encrypted keys but no master key";
+	private static final String NOT_OPENING = "a key does not open under its master key";
+	private static final String NO_KEY_FOR = "%s holds no key for %s";
+	private static final String TWO_RECORDS = "it holds more than one key for %s";
+	private static final String CHECK_HASH = "the key of %s does not match its check hash";
+	private static final String PUBLIC_KEY = "the key of %s does not match its public key";
+	private static final String OFF_THE_CURVE = "the key of %s is not one the curve allows";
+	private static final String LIST_SEPARATOR = ", ";
+	private static final String NO_ROOM = "the passphrase did not fit the room UTF-8 needs at most";
 
 	/* The key record of an address asked for: the public key it is under, and the private key, in DER when plain. */
-	private record KeyRecord(String address, byte[] publicKey, boolean encrypted, byte[] privateKey) {
+	private record KeyRecord(String address, byte[] publicKey, boolean encrypted, byte[] privateKey)
+		implements Wipeable {
+
+		/** Zeroes the private key, plain or encrypted, copied out of the file. */
+		@Override
+		public void wipe() {
+			Arrays.fill(privateKey, (byte) 0);
+		}
+
 		boolean compressed() {
 			return publicKey.length == COMPRESSED_SIZE;
 		}
@@ -56,48 +86,82 @@ public final class WalletKeys {
 	}
 
 	/**
-	 * The keys of the addresses, decrypted with the passphrase where the wallet is encrypted; a plain wallet needs none.
-	 * The passphrase is wiped once the call ends, whatever the outcome, so that no caller can forget to; the caller
-	 * wipes the keys once it has signed with them. An address the wallet holds no key for is refused, as is a
-	 * passphrase that does not open every key asked for.
+	 * Whether any of the keys of these addresses is encrypted, so that the passphrase is asked for only when it is
+	 * needed. No value is copied out of the file to find out, and no passphrase is hashed.
+	 */
+	public static boolean needsPassphrase(final Path wallet, final Set<String> addresses) {
+		Objects.requireNonNull(wallet);
+		Objects.requireNonNull(addresses);
+
+		final List<BerkeleyFile.Entry> entries = BerkeleyFile.read(wallet, key -> false);
+
+		return reading(wallet, () -> entries.stream().anyMatch(entry -> {
+			final ByteBuffer key = WalletRecords.littleEndian(entry.key());
+
+			return ENCRYPTED_KEY.equals(WalletRecords.type(key))
+				&& addresses.contains(LegacyAddress.of(WalletRecords.publicKey(key)));
+		}));
+	}
+
+	/**
+	 * The keys of the addresses, decrypted with the passphrase where the wallet is encrypted. The passphrase must not
+	 * be null: a plain wallet is given an empty one, and {@link #needsPassphrase} says which a wallet needs. It is
+	 * wiped once the call ends, whatever the outcome, so that no caller can forget to, and so it cannot be used for a
+	 * second call. The caller wipes the keys once it has signed with them.
+	 * <p>
+	 * Refused, each with an {@link IllegalArgumentException} the caller tells apart by its type, most particular
+	 * first: a passphrase that opens no master key ({@link WrongPassphrase}), a file or record Janus cannot read
+	 * ({@link UnreadableWallet}), and an address the wallet holds no key for (the plain exception). An interrupted
+	 * thread stops the passphrase being checked with a {@link java.util.concurrent.CancellationException}.
 	 */
 	public static List<LegacyKey> keys(final Path wallet, final Set<String> addresses, final char[] passphrase) {
+		return keys(wallet, addresses, passphrase, new ArrayList<>());
+	}
+
+	/* The keys are gathered in the list given, so a test can see that those made before a refusal are wiped. */
+	static List<LegacyKey> keys(final Path wallet, final Set<String> addresses, final char[] passphrase,
+		final List<LegacyKey> keys) {
+
+		Objects.requireNonNull(wallet);
+		Objects.requireNonNull(addresses);
+		Objects.requireNonNull(passphrase);
+
 		try {
-			return read(wallet, addresses, passphrase);
+			return read(wallet, addresses, passphrase, keys);
 		} finally {
 			Arrays.fill(passphrase, '\0');
 		}
 	}
 
-	private static List<LegacyKey> read(final Path wallet, final Set<String> addresses, final char[] passphrase) {
+	private static List<LegacyKey> read(final Path wallet, final Set<String> addresses, final char[] passphrase,
+		final List<LegacyKey> keys) {
+
 		final List<BerkeleyFile.Entry> entries = BerkeleyFile.read(wallet, key -> wanted(key, addresses));
 		final List<KeyRecord> records = new ArrayList<>();
-		final List<LegacyKey> keys = new ArrayList<>();
 
 		try {
-			reading(wallet, () -> records(entries, addresses, records));
-			requireEvery(wallet, addresses, records);
+			return Wipeable.orWipe(keys, () -> {
+				reading(wallet, () -> records(entries, addresses, records));
+				requireEvery(wallet, addresses, records);
 
-			for (final KeyRecord record : records) {
-				if (!record.encrypted()) {
-					keys.add(reading(wallet, () -> plain(record)));
+				for (final KeyRecord record : records) {
+					if (!record.encrypted()) {
+						keys.add(reading(wallet, () -> plain(record)));
+					}
 				}
-			}
 
-			final List<KeyRecord> encrypted = records.stream().filter(KeyRecord::encrypted).toList();
+				final List<KeyRecord> encrypted = records.stream().filter(KeyRecord::encrypted).toList();
 
-			if (!encrypted.isEmpty()) {
-				final List<MasterKey> masterKeys = reading(wallet, () -> masterKeys(entries));
-				keys.addAll(decrypted(wallet, encrypted, masterKeys, passphrase));
-			}
+				if (!encrypted.isEmpty()) {
+					final List<MasterKey> masterKeys = reading(wallet, () -> masterKeys(entries));
+					keys.addAll(decrypted(wallet, encrypted, masterKeys, passphrase));
+				}
 
-			return keys;
-		} catch (RuntimeException e) {
-			keys.forEach(LegacyKey::wipe);
-			throw e;
+				return keys;
+			});
 		} finally {
-			entries.forEach(entry -> Arrays.fill(entry.value(), (byte) 0));
-			records.forEach(record -> Arrays.fill(record.privateKey(), (byte) 0));
+			Wipeable.all(entries);
+			Wipeable.all(records);
 		}
 	}
 
@@ -114,9 +178,12 @@ public final class WalletKeys {
 		}
 	}
 
-	/* Fills the list as it goes, so that the private keys read before a refusal are still wiped. */
+	/* Fills the list as it goes, so that the private keys read before a refusal are still wiped. A public key with
+	   more than one record is refused, as the daemon refused to load such a wallet (DB_CORRUPT). */
 	private static List<KeyRecord> records(final List<BerkeleyFile.Entry> entries, final Set<String> addresses,
 		final List<KeyRecord> records) {
+
+		final Set<String> seen = new HashSet<>();
 
 		for (final BerkeleyFile.Entry entry : entries) {
 			final ByteBuffer key = WalletRecords.littleEndian(entry.key());
@@ -131,6 +198,10 @@ public final class WalletKeys {
 
 			if (!addresses.contains(address)) {
 				continue;
+			}
+
+			if (!seen.add(address)) {
+				throw new IllegalArgumentException(TWO_RECORDS.formatted(address));
 			}
 
 			final ByteBuffer value = WalletRecords.littleEndian(entry.value());
@@ -168,8 +239,7 @@ public final class WalletKeys {
 		if (!Arrays.equals(new byte[HASH_SIZE], hash)
 			&& !Arrays.equals(hash, Sha256Hash.hashTwice(record.publicKey(), record.privateKey()))) {
 
-			throw new IllegalArgumentException("the key of " + record.address()
-				+ " does not match its check hash");
+			throw new IllegalArgumentException(CHECK_HASH.formatted(record.address()));
 		}
 	}
 
@@ -180,18 +250,24 @@ public final class WalletKeys {
 			.sorted().toList();
 
 		if (!missing.isEmpty()) {
-			throw new IllegalArgumentException(wallet + " holds no key for " + String.join(", ", missing));
+			throw new IllegalArgumentException(NO_KEY_FOR.formatted(wallet,
+				String.join(LIST_SEPARATOR, missing)));
 		}
 	}
 
 	/* A plain key is checked against its public key as an encrypted one is, so a damaged one is never used. */
 	private static LegacyKey plain(final KeyRecord record) {
-		final LegacyKey key = LegacyKey.fromDer(record.privateKey(), record.compressed());
+		final LegacyKey key;
+
+		try {
+			key = LegacyKey.fromDer(record.privateKey(), record.compressed());
+		} catch (LegacyKey.OffTheCurve _) {
+			throw new IllegalArgumentException(OFF_THE_CURVE.formatted(record.address()));
+		}
 
 		if (!record.matches(key)) {
 			key.wipe();
-			throw new IllegalArgumentException("the key of " + record.address()
-				+ " does not match its public key");
+			throw new IllegalArgumentException(PUBLIC_KEY.formatted(record.address()));
 		}
 
 		return key;
@@ -204,7 +280,7 @@ public final class WalletKeys {
 			.map(entry -> MasterKey.parse(entry.value())).toList();
 
 		if (masterKeys.isEmpty()) {
-			throw new IllegalArgumentException("it holds encrypted keys but no master key");
+			throw new IllegalArgumentException(NO_MASTER_KEY);
 		}
 
 		return masterKeys;
@@ -235,9 +311,7 @@ public final class WalletKeys {
 			}
 
 			if (opened) {
-				throw new UnreadableWallet(wallet, "wallet.dat", "a key does not open under its master key",
-					null
-				);
+				throw new UnreadableWallet(wallet, WALLET_DAT, NOT_OPENING, null);
 			}
 
 			throw new WrongPassphrase(wallet);
@@ -247,17 +321,20 @@ public final class WalletKeys {
 	}
 
 	/* Every key has to open to the secret of its own public key, which the daemon checks too (crypter.cpp): it catches
-	   a key that was changed or put under another public key. The master key is wiped either way. */
+	   a key that was changed or put under another public key. One opener serves every key, so the JCA copies the
+	   master key once. The master key is wiped either way. */
 	private static Optional<List<LegacyKey>> unlocked(final List<KeyRecord> records, final byte[] masterKey) {
 		final List<LegacyKey> keys = new ArrayList<>();
 
 		try {
+			final LegacyCrypter.SecretOpener opener = LegacyCrypter.secretsUnder(masterKey);
+
 			for (final KeyRecord record : records) {
-				final Optional<LegacyKey> key = LegacyCrypter.openSecret(masterKey, record.publicKey(),
-					record.privateKey()).flatMap(secret -> matching(record, secret));
+				final Optional<LegacyKey> key = opener.open(record.publicKey(), record.privateKey())
+					.flatMap(secret -> matching(record, secret));
 
 				if (key.isEmpty()) {
-					keys.forEach(LegacyKey::wipe);
+					Wipeable.all(keys);
 					return Optional.empty();
 				}
 
@@ -286,14 +363,31 @@ public final class WalletKeys {
 		}
 	}
 
-	/* The daemon hashed the passphrase's bytes as they reached it over RPC, which is JSON and so UTF-8. */
+	/* The daemon hashed the passphrase's bytes as they reached it over RPC, which is JSON and so UTF-8. Encoded into
+	   one buffer with room for the most UTF-8 can need, so that no buffer outgrown on the way is left behind with
+	   the start of the passphrase in it, as Charset.encode leaves one. Unpaired surrogates are replaced as there. */
 	private static byte[] utf8(final char[] passphrase) {
-		final ByteBuffer encoded = StandardCharsets.UTF_8.encode(CharBuffer.wrap(passphrase));
-		final byte[] bytes = new byte[encoded.remaining()];
+		final CharsetEncoder encoder = StandardCharsets.UTF_8.newEncoder()
+			.onMalformedInput(CodingErrorAction.REPLACE).onUnmappableCharacter(CodingErrorAction.REPLACE);
+		final int room = (int) Math.ceil(passphrase.length * encoder.maxBytesPerChar());
+		final ByteBuffer encoded = ByteBuffer.allocate(room);
 
-		encoded.get(bytes);
-		Arrays.fill(encoded.array(), (byte) 0);
-		return bytes;
+		try {
+			final CoderResult result = encoder.encode(CharBuffer.wrap(passphrase), encoded, true);
+
+			if (result.isOverflow() || encoder.flush(encoded).isOverflow()) {
+				throw new IllegalStateException(NO_ROOM);
+			}
+
+			encoded.flip();
+
+			final byte[] bytes = new byte[encoded.remaining()];
+
+			encoded.get(bytes);
+			return bytes;
+		} finally {
+			Arrays.fill(encoded.array(), (byte) 0);
+		}
 	}
 
 	/* What goes wrong while reading the records is the wallet's fault, and is said as such. */
@@ -301,9 +395,9 @@ public final class WalletKeys {
 		try {
 			return read.get();
 		} catch (BufferUnderflowException e) {
-			throw new UnreadableWallet(wallet, "wallet.dat", "a record is cut short", e);
+			throw new UnreadableWallet(wallet, WALLET_DAT, CUT_SHORT, e);
 		} catch (IllegalArgumentException e) {
-			throw new UnreadableWallet(wallet, "wallet.dat", e.getMessage(), e);
+			throw new UnreadableWallet(wallet, WALLET_DAT, e.getMessage(), e);
 		}
 	}
 }

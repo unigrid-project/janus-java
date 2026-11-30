@@ -27,8 +27,18 @@ record MasterKey(byte[] crypted, byte[] salt, int rounds) {
 	/* SHA-512, the only method the legacy daemon wrote or could read (crypter.cpp); 1 is a scrypt it never had. */
 	private static final int SHA512_METHOD = 0;
 	private static final int SALT_SIZE = 8;
+	/* A master key is 32 bytes, so padded and encrypted it is always 48. */
+	private static final int CRYPTED_SIZE = 48;
+	private static final String METHOD = "its keys are encrypted with method %s, which the legacy wallet never used";
+	private static final String CRYPTED = "its master key is %d bytes encrypted, where it is always %d";
+	private static final String SALT = "its master key has a salt of %d bytes";
+	private static final String ROUNDS = "its master key asks for %d rounds";
 
-	/** Reads the record's value, refusing what the legacy daemon itself would refuse to open. */
+	/**
+	 * Reads the record's value, refusing what the legacy daemon itself would refuse to open, and an encrypted master
+	 * key of a length that could never decrypt, which would otherwise read as a wrong passphrase however often the
+	 * right one is typed.
+	 */
 	static MasterKey parse(final byte[] value) {
 		final ByteBuffer record = WalletRecords.littleEndian(value);
 		final byte[] crypted = WalletRecords.lengthPrefixed(record);
@@ -37,16 +47,19 @@ record MasterKey(byte[] crypted, byte[] salt, int rounds) {
 		final long rounds = Integer.toUnsignedLong(record.getInt());
 
 		if (method != SHA512_METHOD) {
-			throw new IllegalArgumentException("its keys are encrypted with method "
-				+ Integer.toUnsignedString(method) + ", which the legacy wallet never used");
+			throw new IllegalArgumentException(METHOD.formatted(Integer.toUnsignedString(method)));
+		}
+
+		if (crypted.length != CRYPTED_SIZE) {
+			throw new IllegalArgumentException(CRYPTED.formatted(crypted.length, CRYPTED_SIZE));
 		}
 
 		if (salt.length != SALT_SIZE) {
-			throw new IllegalArgumentException("its master key has a salt of " + salt.length + " bytes");
+			throw new IllegalArgumentException(SALT.formatted(salt.length));
 		}
 
 		if (rounds < 1 || rounds > Integer.MAX_VALUE) {
-			throw new IllegalArgumentException("its master key asks for " + rounds + " rounds");
+			throw new IllegalArgumentException(ROUNDS.formatted(rounds));
 		}
 
 		return new MasterKey(crypted, salt, (int) rounds);

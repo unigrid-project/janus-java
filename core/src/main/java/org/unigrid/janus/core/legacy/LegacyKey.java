@@ -24,8 +24,14 @@ import org.bitcoinj.base.Base58;
 import org.bitcoinj.crypto.ECKey;
 import org.web3j.crypto.Sign;
 
-/** A private key of the legacy chain. It is wiped as soon as it has been used, and never printed. */
-public record LegacyKey(byte[] secret, boolean compressed) {
+/**
+ * A private key of the legacy chain. It is wiped as soon as it has been used, and never printed. Its secret is held
+ * only in the array here, but working out its public key goes through bitcoinj ({@code ECKey.fromPrivate}), which
+ * turns the secret into a {@code BigInteger}: that copy cannot be wiped, as every elliptic-curve library for Java
+ * works on {@code BigInteger}. So the public key is worked out once, when the key is made, and kept: asking for it
+ * or the address again makes no further copy of the secret.
+ */
+public final class LegacyKey implements Wipeable {
 	private static final int SECRET_VERSION = 153;
 	private static final int SECRET_SIZE = 32;
 	private static final int UNCOMPRESSED_SIZE = 1 + SECRET_SIZE;
@@ -36,6 +42,32 @@ public record LegacyKey(byte[] secret, boolean compressed) {
 	private static final int MAXIMUM_LENGTH_BYTES = 2;
 	private static final byte[] VERSION_ONE = {0x02, 0x01, 0x01};
 	private static final int OCTET_STRING = 0x04;
+	private static final String NOT_OF_THIS_NETWORK = "Not a private key of this network";
+	private static final String NOT_ON_THE_CURVE = "Not a private key the curve allows";
+
+	private final byte[] secret;
+	private final boolean compressed;
+	private final byte[] publicKey;
+
+	/* 1 and the curve's order as 32-byte big-endian numbers, so a secret is compared with them without a copy. */
+	private static final byte[] ONE = bigEndian(BigInteger.ONE);
+	private static final byte[] ORDER = bigEndian(Sign.CURVE_PARAMS.getN());
+
+	/** A secret that is no key on the curve, which a caller that knows the address can say more of. */
+	static final class OffTheCurve extends IllegalArgumentException {
+		private static final long serialVersionUID = 1L;
+
+		private OffTheCurve() {
+			super(NOT_ON_THE_CURVE);
+		}
+	}
+
+	/** A key of this secret, kept as it is given, with its public key worked out once in the encoding asked for. */
+	public LegacyKey(final byte[] secret, final boolean compressed) {
+		this.secret = secret;
+		this.compressed = compressed;
+		this.publicKey = ECKey.fromPrivate(secret, compressed).getPubKey();
+	}
 
 	/** Reads the private key as the legacy daemon writes it: Base58Check, version 153, a flag for compressed. */
 	public static LegacyKey parse(final String text) {
@@ -45,7 +77,7 @@ public record LegacyKey(byte[] secret, boolean compressed) {
 			final boolean compressed = decoded.length == COMPRESSED_SIZE && decoded[COMPRESSED_SIZE - 1] == 1;
 
 			if (decoded.length != UNCOMPRESSED_SIZE && !compressed || decoded[0] != (byte) SECRET_VERSION) {
-				throw new IllegalArgumentException("Not a private key of this network");
+				throw new IllegalArgumentException(NOT_OF_THIS_NETWORK);
 			}
 
 			return of(Arrays.copyOfRange(decoded, 1, UNCOMPRESSED_SIZE), compressed);
@@ -106,16 +138,26 @@ public record LegacyKey(byte[] secret, boolean compressed) {
 	static LegacyKey of(final byte[] secret, final boolean compressed) {
 		if (secret.length != SECRET_SIZE || !isUsable(secret)) {
 			Arrays.fill(secret, (byte) 0);
-			throw new IllegalArgumentException("Not a private key the curve allows");
+			throw new OffTheCurve();
 		}
 
 		return new LegacyKey(secret, compressed);
 	}
 
-	/* bitcoinj refuses 0 and 1, which nobody holds coins under, and the curve has no key from its order up. */
+	/* bitcoinj refuses 0 and 1, which nobody holds coins under, and the curve has no key from its order up. The bytes
+	   are compared as they are, so no copy of the secret is made. */
 	private static boolean isUsable(final byte[] secret) {
-		final BigInteger value = new BigInteger(1, secret);
-		return value.compareTo(BigInteger.ONE) > 0 && value.compareTo(Sign.CURVE_PARAMS.getN()) < 0;
+		return Arrays.compareUnsigned(secret, ONE) > 0 && Arrays.compareUnsigned(secret, ORDER) < 0;
+	}
+
+	/* A public number as 32 bytes, big-endian, without the sign byte BigInteger may add. */
+	private static byte[] bigEndian(final BigInteger number) {
+		final byte[] bytes = number.toByteArray();
+		final byte[] padded = new byte[SECRET_SIZE];
+		final int length = Math.min(bytes.length, SECRET_SIZE);
+
+		System.arraycopy(bytes, bytes.length - length, padded, SECRET_SIZE - length, length);
+		return padded;
 	}
 
 	/* Says nothing of the bytes, which hold the secret. */
@@ -123,15 +165,28 @@ public record LegacyKey(byte[] secret, boolean compressed) {
 		return new IllegalArgumentException("a private key is not in the form the legacy wallet writes");
 	}
 
+	/** The secret itself, not a copy, so that wiping the key wipes it; the caller never keeps it. */
+	public byte[] secret() {
+		return secret;
+	}
+
+	/** Whether the public key, and so the address, is in the compressed encoding. */
+	public boolean compressed() {
+		return compressed;
+	}
+
 	/** The public key of the secret, in the encoding, compressed or not, that its address was made from. */
 	public byte[] publicKey() {
-		return ECKey.fromPrivate(secret, compressed).getPubKey();
+		return publicKey.clone();
 	}
 
+	/** The legacy address of the public key. */
 	public String address() {
-		return LegacyAddress.of(publicKey());
+		return LegacyAddress.of(publicKey);
 	}
 
+	/** Zeroes the secret; the public key is not secret and stays. */
+	@Override
 	public void wipe() {
 		Arrays.fill(secret, (byte) 0);
 	}

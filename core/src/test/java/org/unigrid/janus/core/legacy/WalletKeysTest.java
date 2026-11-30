@@ -16,24 +16,32 @@
 
 package org.unigrid.janus.core.legacy;
 
+import ch.qos.logback.classic.Level;
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import net.jqwik.api.Example;
+import org.slf4j.LoggerFactory;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 public class WalletKeysTest {
 	private static final String PASSPHRASE = "Unigrid tëst passphrase";
+	private static final String SHORT_PASSPHRASE = "këy12345";
 	private static final char[] NO_PASSPHRASE = new char[0];
 	private static final String COMPRESSED = "compressed";
 
@@ -146,19 +154,121 @@ public class WalletKeysTest {
 		assertEquals("the key of " + address + " does not match its check hash", thrown.reason());
 	}
 
+	/* Each call gets its own passphrase, as the first would leave the second with a wiped one. */
 	@Example
 	public void shouldRefuseKeysTheLegacyWalletCouldNotHaveWritten() {
 		final Path wallet = BerkeleyFileTest.fixture("wallet.dat");
-		final char[] passphrase = PASSPHRASE.toCharArray();
 
 		assertEquals("a private key is not in the form the legacy wallet writes", assertInstanceOf(
 			UnreadableWallet.class, assertThrows(IllegalArgumentException.class,
-				() -> WalletKeys.keys(wallet, Set.of(MADE_UP_KEY), passphrase))
+				() -> WalletKeys.keys(wallet, Set.of(MADE_UP_KEY), PASSPHRASE.toCharArray()))
 		).reason());
 
 		assertEquals("a record is cut short", assertInstanceOf(
 			UnreadableWallet.class, assertThrows(IllegalArgumentException.class,
-				() -> WalletKeys.keys(wallet, Set.of(MADE_UP_ENCRYPTED_KEY), passphrase))
+				() -> WalletKeys.keys(wallet, Set.of(MADE_UP_ENCRYPTED_KEY), PASSPHRASE.toCharArray()))
 		).reason());
+	}
+
+	@Example
+	public void shouldRefuseANullPassphraseBeforeReadingAnything() throws IOException {
+		final Path wallet = BerkeleyFileTest.fixture("plain-wallet.dat");
+		final Set<String> addresses = expected("plain-wallet").keySet();
+
+		assertThrows(NullPointerException.class, () -> WalletKeys.keys(wallet, addresses, null));
+	}
+
+	@Example
+	public void shouldSayWhetherThePassphraseIsNeededForTheKeysAskedFor() throws IOException {
+		assertFalse(WalletKeys.needsPassphrase(BerkeleyFileTest.fixture("plain-wallet.dat"),
+			expected("plain-wallet").keySet()));
+		assertTrue(WalletKeys.needsPassphrase(BerkeleyFileTest.fixture("encrypted-wallet.dat"),
+			expected("encrypted-wallet").keySet()));
+		assertFalse(WalletKeys.needsPassphrase(BerkeleyFileTest.fixture("encrypted-wallet.dat"),
+			Set.of("HVrjNTDp7PzvXmiZ1Cf4t9AFogZg5BbcAE")), "an address it holds no key for needs none");
+	}
+
+	/* The daemon refused to load a wallet with two records for one public key, plain beside encrypted, with or
+	   without the master key the encrypted one needs. */
+	@Example
+	public void shouldRefuseTwoRecordsForOnePublicKey() {
+		for (final String name : List.of("duplicate-key.dat", "stale-ckey.dat")) {
+			final Path wallet = BerkeleyFileTest.fixture(name);
+			final String address = LegacyWallet.addresses(wallet).first();
+			final UnreadableWallet thrown = assertThrows(UnreadableWallet.class,
+				() -> WalletKeys.keys(wallet, Set.of(address), PASSPHRASE.toCharArray()), name
+			);
+
+			assertEquals("it holds more than one key for " + address, thrown.reason(), name);
+		}
+	}
+
+	/* The first master key is under another passphrase, so the second is tried, as the daemon tries every one. */
+	@Example
+	public void shouldTryEveryMasterKeyUntilOneOpens() throws IOException {
+		final Map<String, LegacyKey> expected = expected("two-master-keys");
+		final Path wallet = BerkeleyFileTest.fixture("two-master-keys.dat");
+
+		assertSameKeys(expected, WalletKeys.keys(wallet, expected.keySet(), PASSPHRASE.toCharArray()));
+	}
+
+	/* Short enough, and long enough in UTF-8, to outgrow the buffer Java first makes for it. */
+	@Example
+	public void shouldOpenAWalletWithAShortPassphraseOutsideAscii() throws IOException {
+		final Map<String, LegacyKey> expected = expected("short-passphrase");
+		final Path wallet = BerkeleyFileTest.fixture("short-passphrase.dat");
+
+		assertSameKeys(expected, WalletKeys.keys(wallet, expected.keySet(), SHORT_PASSPHRASE.toCharArray()));
+		assertThrows(WrongPassphrase.class,
+			() -> WalletKeys.keys(wallet, expected.keySet(), "key12345".toCharArray()));
+	}
+
+	@Example
+	public void shouldWipeTheKeysReadBeforeALaterOneIsRefused() throws IOException {
+		final Map<String, LegacyKey> expected = expected("later-refused");
+		final Path wallet = BerkeleyFileTest.fixture("later-refused.dat");
+		final List<LegacyKey> made = new ArrayList<>();
+		final UnreadableWallet thrown = assertThrows(UnreadableWallet.class,
+			() -> WalletKeys.keys(wallet, expected.keySet(), NO_PASSPHRASE.clone(), made)
+		);
+
+		assertTrue(thrown.reason().endsWith("does not match its public key"), thrown.reason());
+		assertFalse(made.isEmpty(), "a key was made before the refusal");
+
+		for (final LegacyKey key : made) {
+			assertArrayEquals(new byte[key.secret().length], key.secret(), "a key made before is wiped");
+		}
+	}
+
+	/* Nothing in the reader logs today; this keeps it so for the passphrase and the secrets. */
+	@Example
+	public void shouldLogNeitherThePassphraseNorAnySecret() throws IOException {
+		final String wrong = "wrong-Unigrid-9f3a";
+		final Map<String, LegacyKey> expected = expected("encrypted-wallet");
+		final Path wallet = BerkeleyFileTest.fixture("encrypted-wallet.dat");
+		final Logger root = (Logger) LoggerFactory.getLogger(org.slf4j.Logger.ROOT_LOGGER_NAME);
+		final Level level = root.getLevel();
+		final ListAppender<ILoggingEvent> logged = new ListAppender<>();
+
+		logged.start();
+		root.addAppender(logged);
+		root.setLevel(Level.ALL);
+
+		try {
+			WalletKeys.keys(wallet, expected.keySet(), PASSPHRASE.toCharArray()).forEach(LegacyKey::wipe);
+			assertThrows(WrongPassphrase.class,
+				() -> WalletKeys.keys(wallet, expected.keySet(), wrong.toCharArray()));
+		} finally {
+			root.detachAppender(logged);
+			root.setLevel(level);
+		}
+
+		for (final ILoggingEvent event : logged.list) {
+			final String line = event.getFormattedMessage();
+
+			assertFalse(line.contains(PASSPHRASE) || line.contains(wrong), line);
+			expected.values().forEach(key ->
+				assertFalse(line.contains(HexFormat.of().formatHex(key.secret())), line));
+		}
 	}
 }
