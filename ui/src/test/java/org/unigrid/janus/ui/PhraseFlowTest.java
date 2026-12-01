@@ -34,8 +34,12 @@ import java.util.stream.Stream;
 import net.jqwik.api.Example;
 import net.jqwik.api.lifecycle.AfterTry;
 import net.jqwik.api.lifecycle.BeforeTry;
+import org.unigrid.janus.core.evm.EvmAccounts;
+import org.unigrid.janus.core.evm.EvmWallet;
+import org.unigrid.janus.core.evm.Mnemonic;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.unigrid.janus.ui.FlowSupport.settle;
 import static org.unigrid.janus.ui.FlowSupport.tap;
 import static org.unigrid.janus.ui.FlowSupport.words;
 
@@ -51,6 +55,7 @@ public class PhraseFlowTest {
 	private static final String WORDS = "form[hx-post=/action/restore-words]";
 	private static final String PASSWORD = "form[hx-post=/action/phrase-save]";
 	private static final String ERROR = CARD + " .step__error";
+	private static final String ADDRESSES = "button.app__tab[hx-post=/action/addresses]";
 	private static final String APP = "#app";
 
 	private ControlCenterRig rig;
@@ -187,6 +192,32 @@ public class PhraseFlowTest {
 		assertEquals(rig.wallets().resolve("evm-0x9858EfFD232B4033E47d90003D41EC34EcaEda94.json"),
 			rig.chosen().remembered().orElseThrow()
 		);
+	}
+
+	@Example
+	public void shouldListTheTenAddressesOfANewWalletAndWhatTheMintPromisesThem() throws Exception {
+		final List<String> newer = EvmAccounts.addresses(Mnemonic.parse(ABANDON), EvmWallet.ADDRESSES);
+
+		rig.hedgehog().mint(newer.get(0), 3200000, "1000").mint(newer.get(2), 3200000, "25");
+
+		final Screen screen = Screen.open(rig).click("[hx-post=/action/import]").click(RESTORE)
+			.submit(WORDS, Map.of("word1", ABANDON))
+			.submit(PASSWORD, Map.of("password", "correct horse", "repeat", "correct horse"));
+
+		settle(screen).click(ADDRESSES);
+
+		assertEquals(10, screen.document().select(".addresses__row").size());
+		assertTrue(screen.document().select(".addresses__kinds").isEmpty());
+		assertEquals(newer, screen.document().select(".addresses__text").eachText());
+		assertEquals(List.of("10", "2", "0", "8"), screen.document().select(".summary__value").eachText());
+		assertEquals(2, screen.document().select(".addresses__row--awaiting").size());
+		assertEquals(List.of("1,000.00 UGD", "25.00 UGD"),
+			screen.document().select(".addresses__row--awaiting .addresses__balance").eachText()
+		);
+		assertEquals(List.of("New · from your recovery phrase"),
+			screen.document().select(".ledger__month").eachText()
+		);
+		assertTrue(screen.find(".addresses__foot").text().contains("never on the legacy chain"));
 	}
 
 	@Example

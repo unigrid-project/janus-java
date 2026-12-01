@@ -42,6 +42,7 @@ import static org.unigrid.janus.ui.FlowSupport.settle;
 
 public class WalletFlowTest {
 	private static final String ACTIVITY = "button.app__tab[hx-post=/action/activity]";
+	private static final String ADDRESSES = "button.app__tab[hx-post=/action/addresses]";
 	private static final String FUNDED = ".stat[hx-post=/action/dashboard]";
 
 	private ControlCenterRig rig;
@@ -155,6 +156,62 @@ public class WalletFlowTest {
 		assertEquals("1–5 of 12", screen.find(".funded__range").text());
 		assertTrue(screen.click(".funded__close").document().select(".funded").isEmpty());
 		assertEquals("1–5 of 12", screen.click(FUNDED).find(".funded__range").text());
+	}
+
+	@Example
+	public void shouldPageAndFilterEveryAddressOfTheWallet() throws Exception {
+		final String funded = rig.addresses().get(3);
+		final List<String> order = new ArrayList<>(rig.addresses());
+
+		rig.hedgehog().address(funded, "60", entry("aa", 1, "60", EntryKind.RECEIVED));
+		order.remove(funded);
+		order.addFirst(funded);
+
+		final Screen screen = settle(continueWithTheWalletLeftBehind()).click(ADDRESSES);
+
+		assertEquals(order.subList(0, 25), screen.document().select(".addresses__text").eachText());
+		assertEquals("1–25 of 106", screen.find(".addresses__range").text());
+		assertEquals("Legacy · from the frozen chain", screen.find(".ledger__month").text());
+		assertTrue(screen.find(".addresses__row").hasClass("addresses__row--funded"));
+		assertTrue(screen.find(".addresses__previous").hasAttr("disabled"));
+		assertEquals(List.of("106", "1", "0", "105"), screen.document().select(".summary__value").eachText());
+		assertTrue(screen.find(".summary[hx-vals*=HISTORY]").hasAttr("disabled"));
+
+		screen.click(".addresses__next");
+		assertEquals(order.subList(25, 50), screen.document().select(".addresses__text").eachText());
+		assertEquals("26–50 of 106", screen.find(".addresses__range").text());
+
+		screen.trigger("input[name=aq]", Map.of("aq", funded));
+		assertEquals(List.of(funded), screen.document().select(".addresses__text").eachText());
+		assertEquals("1–1 of 1", screen.find(".addresses__range").text());
+		assertTrue(screen.document().select(".addresses__pager").isEmpty());
+
+		screen.trigger("input[name=aq]", Map.of("aq", "no such address"));
+		assertEquals("No address matches your filter.", screen.find(".ledger__empty").text());
+
+		screen.trigger("input[name=aq]", Map.of("aq", ""));
+
+		for (int page = 0; page < 4; page++) {
+			screen.click(".addresses__next");
+		}
+
+		assertEquals(order.subList(100, 106), screen.document().select(".addresses__text").eachText());
+		assertEquals("101–106 of 106", screen.find(".addresses__range").text());
+		assertTrue(screen.find(".addresses__next").hasAttr("disabled"));
+	}
+
+	@Example
+	public void shouldGoFromAnAddressWithAHistoryToItsActivity() throws Exception {
+		final String funded = rig.addresses().get(1);
+
+		rig.hedgehog().address(funded, "7", entry("cc", 3, "7", EntryKind.RECEIVED));
+
+		final Screen screen = settle(continueWithTheWalletLeftBehind()).click(ADDRESSES)
+			.click(".addresses__activity");
+
+		assertEquals("Activity", screen.find(".app__tab--active").text());
+		assertEquals(funded, screen.find("input[name=q]").val());
+		assertEquals(List.of("cc"), screen.document().select("#rows .ledger__txid").eachText());
 	}
 
 	@Example

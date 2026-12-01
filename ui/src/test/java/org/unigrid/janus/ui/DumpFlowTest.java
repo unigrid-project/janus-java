@@ -23,6 +23,9 @@ import java.util.Map;
 import net.jqwik.api.Example;
 import net.jqwik.api.lifecycle.AfterTry;
 import net.jqwik.api.lifecycle.BeforeTry;
+import org.unigrid.janus.core.evm.EvmAccounts;
+import org.unigrid.janus.core.evm.EvmWallet;
+import org.unigrid.janus.core.evm.Mnemonic;
 import org.unigrid.janus.core.hedgehog.EntryKind;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -41,6 +44,7 @@ public class DumpFlowTest {
 	private static final String CONFIRMED = "[hx-post=/action/create-password]";
 	private static final String PASSWORD = "form[hx-post=/action/phrase-save]";
 	private static final String CARD = "main > .card";
+	private static final String ADDRESSES = "button.app__tab[hx-post=/action/addresses]";
 	private static final String SECRET = "correct horse";
 
 	private ControlCenterRig rig;
@@ -90,6 +94,48 @@ public class DumpFlowTest {
 		final Screen screen = sealedUnderAPassword(pick(rig.keepDumpElsewhere()));
 
 		assertEquals("42.00", settle(screen).find(".dashboard__total").text());
+	}
+
+	@Example
+	public void shouldListTheNewAddressesAheadOfTheKeysOfTheDump() throws Exception {
+		rig.hedgehog().address(rig.dumpAddresses().get(0), "30", entry("aa", 1, "30", EntryKind.RECEIVED));
+
+		final Screen seed = pick(rig.keepDumpElsewhere()).click(CONTINUE);
+		final List<String> phrase = words(seed);
+		final List<String> newer = EvmAccounts.addresses(Mnemonic.parse(String.join(" ", phrase)),
+			EvmWallet.ADDRESSES);
+
+		rig.hedgehog().mint(newer.get(0), 3200000, "1000");
+
+		seed.click(SAVED);
+
+		for (final String word : phrase) {
+			tap(seed, word);
+		}
+
+		final Screen screen = settle(seed.click(CONFIRMED).submit(PASSWORD,
+			Map.of("password", SECRET, "repeat", SECRET)
+		)).click(ADDRESSES);
+
+		final List<String> listed = screen.document().select(".addresses__text").eachText();
+
+		assertEquals(newer, listed.subList(0, EvmWallet.ADDRESSES));
+		assertEquals(rig.dumpAddresses().get(0), listed.get(EvmWallet.ADDRESSES));
+		assertEquals(List.of("New · from your recovery phrase", "Legacy · from the frozen chain"),
+			screen.document().select(".ledger__month").eachText()
+		);
+		assertEquals(List.of("16", "10", "6"), screen.document().select(".addresses__count").eachText());
+		assertTrue(screen.find(".addresses__foot").text().contains("legacy ones their frozen balance"));
+
+		screen.click(".addresses__kinds .filter[hx-vals*=NEW]");
+
+		assertEquals(newer, screen.document().select(".addresses__text").eachText());
+		assertEquals("1–10 of 10", screen.find(".addresses__range").text());
+		assertEquals(1, screen.document().select(".addresses__row--awaiting").size());
+		assertEquals("1,000.00 UGD",
+			screen.find(".addresses__row--awaiting .addresses__balance").text()
+		);
+		assertTrue(screen.find(".addresses__row--awaiting").text().contains("Awaiting mint"));
 	}
 
 	@Example
