@@ -20,6 +20,9 @@
    the address is copied the old way, from a field made for the purpose. */
 const COPIED_MILLIS = 1400;
 
+/* A second press starts the tick afresh rather than let the first one end it early. */
+const ticks = new WeakMap();
+
 const copyByCommand = (text) => {
 	const field = document.createElement("textarea");
 
@@ -51,6 +54,7 @@ document.addEventListener("click", async (event) => {
 
 	if (button && await copy(button.dataset.copy)) {
 		button.dataset.copied = "";
-		setTimeout(() => delete button.dataset.copied, COPIED_MILLIS);
+		clearTimeout(ticks.get(button));
+		ticks.set(button, setTimeout(() => delete button.dataset.copied, COPIED_MILLIS));
 	}
 });
