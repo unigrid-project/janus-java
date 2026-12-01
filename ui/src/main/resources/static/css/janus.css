@@ -801,6 +801,27 @@ main:has(> .app) {
 	box-shadow: 0 0 9px var(--accent);
 }
 
+/* A narrow window has no room for the tabs at their full width beside the chip, which they would push off it. */
+@media (max-width: 1100px) {
+	.app__nav {
+		gap: 2px;
+		padding-inline: 18px;
+	}
+
+	.app__brand {
+		margin-right: 10px;
+	}
+
+	.app__tab {
+		padding-inline: 9px;
+	}
+
+	.app__tab::after {
+		right: 9px;
+		left: 9px;
+	}
+}
+
 .app__screen {
 	flex: 1;
 	overflow-y: auto;
