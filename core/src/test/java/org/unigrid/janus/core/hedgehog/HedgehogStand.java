@@ -90,6 +90,19 @@ public final class HedgehogStand implements AutoCloseable {
 		return this;
 	}
 
+	/** Puts what the spork holds for the address at the height to the amount, replacing what it held there. */
+	public HedgehogStand mintReplacing(final String address, final int height, final String amount) {
+		mints.removeIf(mint -> mint.startsWith("\"" + address + "/" + height + "\":"));
+
+		return mint(address, height, amount);
+	}
+
+	/** Makes the mint storage spork fail the way one that fell over would. */
+	public HedgehogStand brokenMints() {
+		stub.answer("/gridspork/mint-storage", 500, "");
+		return this;
+	}
+
 	/** Makes the history of the address fail the way a Hedgehog that fell over would. */
 	public HedgehogStand broken(final String address) {
 		return broken(address, 0);

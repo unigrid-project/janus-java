@@ -49,15 +49,20 @@ import org.unigrid.janus.core.legacy.LegacyWallet;
 import org.unigrid.janus.core.legacy.WalletDump;
 import org.unigrid.janus.core.wallet.LedgerState.Phase;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 public class WalletLedgerTest {
 	private static final Path WALLET = fixture("plain-wallet.dat");
+	private static final String PHRASE = "abandon abandon abandon abandon abandon abandon abandon abandon "
+		+ "abandon abandon abandon about";
 
 	private HedgehogStand stand;
 	private List<String> addresses;
 	private WalletLedger ledger;
+	private Path wallets;
 
 	private static Path fixture(final String name) {
 		try {
@@ -80,12 +85,19 @@ public class WalletLedgerTest {
 		stand = HedgehogStand.start().signed();
 		addresses = Files.readAllLines(fixture("plain-wallet.addresses"));
 		ledger = new WalletLedger(stand.client(), ZoneOffset.UTC);
+		wallets = Files.createTempDirectory("wallets");
 	}
 
 	@AfterTry
-	public void close() {
+	public void close() throws IOException {
 		ledger.stop();
 		stand.close();
+
+		try (Stream<Path> files = Files.walk(wallets)) {
+			for (final Path path : files.sorted(Comparator.reverseOrder()).toList()) {
+				Files.delete(path);
+			}
+		}
 	}
 
 	private LedgerState settle() throws InterruptedException {
@@ -96,6 +108,49 @@ public class WalletLedgerTest {
 		}
 
 		return ledger.state();
+	}
+
+	private EvmWallet evmWallet() {
+		return EvmWallet.create(Mnemonic.parse(PHRASE), "pw", new SeedVault(new SecureRandom(), 16));
+	}
+
+	private Path save(final EvmWallet wallet) {
+		return new EvmWalletStore(wallets).save(wallet);
+	}
+
+	private long mintRequests() {
+		return stand.requests().stream()
+			.filter(request -> "/gridspork/mint-storage".equals(request.getPath())).count();
+	}
+
+	/*
+	 * An unchanged refresh asks the spork once and is then done; a refresh is only taken up once the one before it
+	 * is done, so the spork being asked again says the first has been carried through.
+	 */
+	private void refreshWithoutChange(final Path wallet) throws InterruptedException {
+		final Instant deadline = Instant.now().plusSeconds(20);
+		final long before = mintRequests();
+
+		ledger.refresh(wallet);
+
+		while (mintRequests() < before + 2 && Instant.now().isBefore(deadline)) {
+			Thread.sleep(10);
+			ledger.refresh(wallet);
+		}
+	}
+
+	/* Asks again until the re-read it starts has landed, which replaces the old funds with new ones. */
+	private WalletFunds awaitReplaced(final Path wallet, final WalletFunds before) throws InterruptedException {
+		final Instant deadline = Instant.now().plusSeconds(20);
+
+		ledger.refresh(wallet);
+
+		while (ledger.state().funds() == before && Instant.now().isBefore(deadline)) {
+			Thread.sleep(10);
+			ledger.refresh(wallet);
+		}
+
+		return ledger.state().funds();
 	}
 
 	@Example
@@ -407,6 +462,150 @@ public class WalletLedgerTest {
 				}
 			}
 		}
+	}
+
+	/* Each read stands in for the one before it, so the new promises replace the old and are not added to them. */
+	@Example
+	public void shouldTakeTheNewPromisesAsAWholeWhenTheSporkChanges() throws InterruptedException {
+		final EvmWallet wallet = evmWallet();
+		final List<String> evm = wallet.addresses();
+		final Path saved = save(wallet);
+
+		stand.mint(evm.get(0), 3200000, "1000").mint(evm.get(2), 3200000, "25");
+
+		ledger.load(saved);
+		final WalletFunds before = settle().funds();
+
+		assertEquals(0, new BigDecimal("1025").compareTo(before.total()));
+
+		stand.mint(evm.get(1), 3200000, "7").mintReplacing(evm.get(2), 3200000, "40");
+
+		final WalletFunds after = awaitReplaced(saved, before);
+
+		assertEquals(0, new BigDecimal("1047").compareTo(after.total()));
+		assertEquals(0, new BigDecimal("1047").compareTo(after.awaitingMint()));
+	}
+
+	@Example
+	public void shouldKeepTheSameFundsWhenTheMintsHaveNotChanged() throws InterruptedException {
+		final EvmWallet wallet = evmWallet();
+		final Path saved = save(wallet);
+
+		stand.mint(wallet.addresses().get(0), 3200000, "1000");
+
+		ledger.load(saved);
+		final WalletFunds funds = settle().funds();
+
+		refreshWithoutChange(saved);
+
+		assertSame(funds, ledger.state().funds());
+	}
+
+	@Example
+	public void shouldNotReadTheWalletAgainForAMintToAnAddressItDoesNotHold() throws InterruptedException {
+		final EvmWallet wallet = evmWallet();
+		final Path saved = save(wallet);
+
+		stand.mint(wallet.addresses().get(0), 3200000, "1000");
+
+		ledger.load(saved);
+		final WalletFunds funds = settle().funds();
+
+		stand.mint("0xa5ddress0fAnother", 3200000, "500");
+
+		refreshWithoutChange(saved);
+
+		assertSame(funds, ledger.state().funds());
+	}
+
+	@Example
+	public void shouldKeepTheFundsWhenTheMintSporkStopsAnswering() throws InterruptedException {
+		final EvmWallet wallet = evmWallet();
+		final Path saved = save(wallet);
+
+		stand.mint(wallet.addresses().get(0), 3200000, "1000");
+
+		ledger.load(saved);
+		final WalletFunds funds = settle().funds();
+
+		stand.brokenMints();
+		refreshWithoutChange(saved);
+
+		assertEquals(Phase.LOADED, ledger.state().phase());
+		assertSame(funds, ledger.state().funds());
+	}
+
+	/* The legacy balance already holds a mint the spork also names, so the spork must not add it a second time. */
+	@Example
+	public void shouldCountAMintTheLegacyBalanceHoldsOnlyOnce() throws InterruptedException {
+		final String funded = addresses.get(0);
+
+		stand.address(funded, "480", entry("aa", 5, "480", EntryKind.RECEIVED));
+
+		ledger.load(WALLET);
+		final WalletFunds before = settle().funds();
+
+		assertEquals(0, new BigDecimal("480").compareTo(before.total()));
+
+		stand.address(funded, "1000", entry("aa", 5, "480", EntryKind.RECEIVED),
+			entry("bb", 6, "520", EntryKind.RECEIVED)
+		).mint(funded, 3200000, "520");
+
+		final WalletFunds after = awaitReplaced(WALLET, before);
+
+		assertEquals(0, new BigDecimal("1000").compareTo(after.total()));
+	}
+
+	/* The same holds in a wallet of both kinds: the legacy balance carries the mint, the spork only signals it. */
+	@Example
+	public void shouldCountALegacyMintTheBalanceHoldsOnlyOnceInAMixedWallet() throws InterruptedException,
+		IOException {
+
+		final List<String> dumped = Files.readAllLines(fixture("wallet.dump.addresses"));
+		final List<LegacyKey> keys = WalletDump.keys(fixture("wallet.dump"));
+		final EvmWallet wallet = EvmWallet.create(
+			Mnemonic.parse(PHRASE), "pw", new SeedVault(new SecureRandom(), 16), new LegacyVault(), keys
+		);
+		final String legacy = dumped.get(0);
+
+		stand.address(legacy, "30", entry("aa", 1, "30", EntryKind.RECEIVED));
+
+		final Path saved = save(wallet);
+
+		ledger.load(saved);
+		final WalletFunds before = settle().funds();
+
+		assertEquals(0, new BigDecimal("30").compareTo(before.total()));
+
+		stand.mint(legacy, 3200000, "30").mint(wallet.addresses().get(0), 3200000, "1000");
+
+		final WalletFunds after = awaitReplaced(saved, before);
+
+		assertEquals(0, new BigDecimal("1030").compareTo(after.total()));
+	}
+
+	/* A mint taken back is one of nothing, and an address owed nothing has never been used. */
+	@Example
+	public void shouldForgetAMintThatWasTakenBack() throws InterruptedException {
+		final EvmWallet wallet = evmWallet();
+		final String evm = wallet.addresses().get(0);
+		final Path saved = save(wallet);
+
+		stand.mint(evm, 3200000, "500");
+
+		ledger.load(saved);
+		final WalletFunds before = settle().funds();
+
+		assertEquals(0, new BigDecimal("500").compareTo(before.total()));
+		assertEquals(WalletAddress.Standing.FUNDED, before.addresses().get(0).standing());
+
+		stand.mintReplacing(evm, 3200000, "0");
+
+		final WalletFunds after = awaitReplaced(saved, before);
+
+		assertEquals(0, BigDecimal.ZERO.compareTo(after.total()));
+		assertEquals(WalletAddress.Standing.NEVER_USED, after.addresses().get(0).standing());
+		assertFalse(after.addresses().get(0).awaitingMint());
 	}
 
 	@Example
