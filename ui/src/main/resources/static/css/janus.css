@@ -813,12 +813,19 @@ main:has(> .app) {
 	}
 
 	.app__tab {
-		padding-inline: 9px;
+		padding-inline: 8px;
+		font-size: 12.5px;
 	}
 
 	.app__tab::after {
-		right: 9px;
-		left: 9px;
+		right: 8px;
+		left: 8px;
+	}
+
+	.app__chip {
+		padding-inline: 10px;
+		font-size: 9.5px;
+		letter-spacing: 0.03em;
 	}
 }
 
