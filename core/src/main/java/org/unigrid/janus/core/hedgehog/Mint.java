@@ -18,16 +18,19 @@ package org.unigrid.janus.core.hedgehog;
 
 import java.math.BigDecimal;
 
-/** An amount the mint storage spork promises an address at a height of the chain that mints. */
-public record Mint(String address, int height, BigDecimal amount) {
-	/* The spork keys each mint as "address/height", and only the height can never hold a slash. */
+/**
+ * An amount the mint storage spork promises an address. Its number is a height of the old chain for a legacy address,
+ * and a time in seconds since 1970 for any other.
+ */
+public record Mint(String address, long number, BigDecimal amount) {
+	/* The spork keys each mint as "address/number", and only the number can never hold a slash. */
 	static Mint of(final String location, final BigDecimal amount) {
 		final int slash = location.lastIndexOf('/');
 
 		if (slash < 0) {
-			throw new IllegalArgumentException("\"" + location + "\" is not an address and a height");
+			throw new IllegalArgumentException("\"" + location + "\" is not an address and a number");
 		}
 
-		return new Mint(location.substring(0, slash), Integer.parseInt(location.substring(slash + 1)), amount);
+		return new Mint(location.substring(0, slash), Long.parseLong(location.substring(slash + 1)), amount);
 	}
 }

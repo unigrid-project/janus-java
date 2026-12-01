@@ -120,6 +120,13 @@ public class HedgehogClientTest {
 	}
 
 	@Example
+	public void shouldReadAMintTimedPastWhatAnIntHolds() {
+		hedgehog.answer("/gridspork/mint-storage", 200, "{\"data\":{\"mints\":{\"" + ADDRESS + "/4294967295\":1}}}");
+
+		assertEquals(List.of(new Mint(ADDRESS, 4294967295L, BigDecimal.ONE)), client.mints());
+	}
+
+	@Example
 	public void shouldFindNoMintsWhileNoSporkIsStored() {
 		hedgehog.answer("/gridspork/mint-storage", 204, "");
 

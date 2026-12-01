@@ -71,7 +71,7 @@ public class HedgehogClient implements AutoCloseable {
 		}
 	}
 
-	/** The part of the mint storage spork Janus reads: every mint, keyed by its address and height. */
+	/** The part of the mint storage spork Janus reads: every mint, keyed by its address and number. */
 	public record MintStorage(MintData data) {
 	}
 
