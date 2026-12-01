@@ -56,47 +56,44 @@ public record DashboardView(String total, String awaitingMint, List<Bar> bars, S
 			final String wanted = typed.toLowerCase(Locale.ROOT);
 			final List<Holding> matching = funded.stream()
 				.filter(holding -> holding.address().toLowerCase(Locale.ROOT).contains(wanted)).toList();
-			final int pages = Math.max(1, (matching.size() + SIZE - 1) / SIZE);
-			final int number = Math.min(Math.max(1, requested), pages);
-			final int from = (number - 1) * SIZE;
+			final Pager pager = Pager.of(matching.size(), requested, SIZE);
 
-			return new FundedPage(matching.subList(from, Math.min(matching.size(), from + SIZE)), number, pages,
-				matching.size(), typed
+			return new FundedPage(matching.subList(pager.from(), pager.to()), pager.number(), pager.pages(),
+				pager.matches(), typed
 			);
 		}
 
 		public boolean paged() {
-			return pages > 1;
+			return pager().paged();
 		}
 
 		public boolean hasPrevious() {
-			return number > 1;
+			return pager().hasPrevious();
 		}
 
 		public boolean hasNext() {
-			return number < pages;
+			return pager().hasNext();
 		}
 
 		public boolean none() {
-			return matches == 0;
+			return pager().none();
 		}
 
 		public String previousVals() {
-			return vals(number - 1);
+			return pager().previousVals();
 		}
 
 		public String nextVals() {
-			return vals(number + 1);
+			return pager().nextVals();
 		}
 
 		/** Which of the matches are shown, as "6–10 of 12". */
 		public String range() {
-			final int first = (number - 1) * SIZE + 1;
-			return first + "–" + (first + shown.size() - 1) + " of " + matches;
+			return pager().range();
 		}
 
-		private static String vals(final int page) {
-			return "{\"page\":\"" + page + "\"}";
+		private Pager pager() {
+			return Pager.of(matches, number, SIZE);
 		}
 	}
 
