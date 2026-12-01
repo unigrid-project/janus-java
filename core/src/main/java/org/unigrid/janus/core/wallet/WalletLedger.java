@@ -49,9 +49,9 @@ import org.unigrid.janus.core.legacy.LegacyWallet;
 import org.unigrid.janus.core.wallet.LedgerState.Phase;
 
 /**
- * The chosen wallet as the frozen ledger records it, or for an EVM wallet as the mint storage spork
- * promises it, read from Hedgehog once and kept, since nothing on a frozen chain can change it afterwards.
- * Reading takes a request per address and page, so it runs on a thread of its own and the views ask how
+ * The chosen wallet as the frozen ledger records it and, for the new addresses of an EVM wallet, as the mint
+ * storage spork promises them: read once and kept, since nothing on a frozen chain can change it afterwards.
+ * Reading takes a request per legacy address and page, so it runs on a thread of its own and the views ask how
  * far along it is.
  */
 @Slf4j
@@ -118,18 +118,18 @@ public class WalletLedger {
 	 * wallet file itself can be unreadable; anything after it is Hedgehog's doing.
 	 */
 	private LedgerState attempt(final Path wallet, final int read) {
-		final boolean promised;
-		final Collection<String> addresses;
+		final Collection<String> legacy;
+		final Collection<String> minted;
 
 		try {
 			if (EvmWalletStore.holds(wallet)) {
 				final EvmWallet evm = EvmWalletStore.read(wallet);
 
-				promised = evm.legacy() == null;
-				addresses = promised ? evm.addresses() : evm.legacy().addresses();
+				legacy = evm.legacy() == null ? List.of() : evm.legacy().addresses();
+				minted = evm.addresses();
 			} else {
-				promised = false;
-				addresses = LegacyWallet.addresses(wallet);
+				legacy = LegacyWallet.addresses(wallet);
+				minted = List.of();
 			}
 		} catch (IllegalArgumentException | UncheckedIOException e) {
 			log.warn("The wallet at {} could not be read", wallet, e);
@@ -137,7 +137,7 @@ public class WalletLedger {
 		}
 
 		try {
-			return LedgerState.loaded(promised ? promised(addresses) : read(addresses, read));
+			return LedgerState.loaded(funds(legacy, minted, read));
 		} catch (RuntimeException e) {
 			if (!Thread.currentThread().isInterrupted()) {
 				log.warn("The ledger of the wallet at {} could not be read", wallet, e);
@@ -147,15 +147,33 @@ public class WalletLedger {
 		}
 	}
 
+	/*
+	 * A wallet.dat has nothing but legacy addresses and an EVM wallet without legacy keys nothing but new ones. A
+	 * wallet of both reads its legacy addresses from Hedgehog and asks the spork, in a single call, for all of its
+	 * new ones.
+	 */
+	private WalletFunds funds(Collection<String> legacy, Collection<String> minted, int read) {
+		if (minted.isEmpty()) {
+			return read(legacy, read);
+		}
+
+		return legacy.isEmpty() ? promised(minted) : read(legacy, minted, read);
+	}
+
 	WalletFunds read(final Path backup) {
 		return read(LegacyWallet.addresses(backup), UNTRACKED);
 	}
 
 	/*
-	 * An EVM address has no past on the legacy chain; all it holds is what the mint storage spork promises
-	 * it, and so all of that awaits its mint. The spork may spell an address in either case.
+	 * An EVM address has no past on the legacy chain; all it holds is what the mint storage spork promises it,
+	 * and so all of that awaits its mint.
 	 */
 	private WalletFunds promised(final Collection<String> addresses) {
+		return WalletFunds.promised(promises(addresses), client.snapshot(), zone);
+	}
+
+	/* The spork may spell an address in either case. */
+	private Map<String, Optional<AddressBalance>> promises(final Collection<String> addresses) {
 		final Map<String, BigDecimal> owed = new HashMap<>();
 		final Map<String, Optional<AddressBalance>> balances = new LinkedHashMap<>();
 
@@ -167,11 +185,16 @@ public class WalletLedger {
 			owed.get(address.toLowerCase(Locale.ROOT))).map(amount -> new AddressBalance(address, amount, 0))
 		));
 
-		return WalletFunds.promised(balances, client.snapshot(), zone);
+		return balances;
 	}
 
 	/** What Hedgehog said of one address: its balance, and its history when it has any. */
 	private record Answer(Optional<AddressBalance> balance, List<AddressTransaction> history) {
+	}
+
+	/** What Hedgehog said of every address of a wallet: the balances and the histories, in the order of the wallet. */
+	private record Answers(Map<String, Optional<AddressBalance>> balances,
+		Map<String, List<AddressTransaction>> entries) {
 	}
 
 	/*
@@ -179,7 +202,7 @@ public class WalletLedger {
 	 * the work, each taking the next address that has not been asked about. Every answer lands at the place of its
 	 * address, which keeps the result in the order of the wallet however the answers arrive.
 	 */
-	private WalletFunds read(final Collection<String> addresses, final int read) {
+	private Answers answers(final Collection<String> addresses, final int read) {
 		final List<String> asked = List.copyOf(addresses);
 		final Answer[] answers = new Answer[asked.size()];
 		final AtomicInteger next = new AtomicInteger();
@@ -210,7 +233,22 @@ public class WalletLedger {
 			}
 		}
 
-		return WalletFunds.of(balances, WalletHistory.of(entries), client.snapshot(), zone);
+		return new Answers(balances, entries);
+	}
+
+	private WalletFunds read(final Collection<String> addresses, final int read) {
+		final Answers said = answers(addresses, read);
+
+		return WalletFunds.of(said.balances(), WalletHistory.of(said.entries()), client.snapshot(), zone);
+	}
+
+	/* The legacy addresses are read from Hedgehog and the new ones from the spork, both into the same funds. */
+	private WalletFunds read(Collection<String> legacy, Collection<String> minted, int read) {
+		final Answers said = answers(legacy, read);
+
+		return WalletFunds.of(promises(minted), said.balances(), WalletHistory.of(said.entries()),
+			client.snapshot(), zone
+		);
 	}
 
 	private Answer ask(final String address) {

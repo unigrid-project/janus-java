@@ -341,6 +341,14 @@ public class WalletLedgerTest {
 			assertEquals(List.of(), funds.transactions());
 			assertEquals(new AddressBreakdown(2, 0, EvmWallet.ADDRESSES - 2), funds.breakdown());
 			assertEquals(List.of(), funds.snapshotAddresses());
+			assertEquals(evm, funds.addresses().stream().map(WalletAddress::address).toList());
+			assertEquals(List.of(WalletAddress.Kind.EVM),
+				funds.addresses().stream().map(WalletAddress::kind).distinct().toList()
+			);
+			assertEquals(List.of(evm.get(0), evm.get(2)),
+				funds.addresses().stream().filter(WalletAddress::awaitingMint)
+					.map(WalletAddress::address).toList()
+			);
 		} finally {
 			try (Stream<Path> files = Files.walk(folder)) {
 				for (final Path path : files.sorted(Comparator.reverseOrder()).toList()) {
@@ -351,7 +359,9 @@ public class WalletLedgerTest {
 	}
 
 	@Example
-	public void shouldReadTheLegacyAddressesOfAnEvmWalletThatHoldsLegacyKeys() throws InterruptedException, IOException {
+	public void shouldAddThePromisedMintsToTheLegacyAddressesOfAnEvmWallet() throws InterruptedException,
+		IOException {
+
 		final Path folder = Files.createTempDirectory("wallets");
 		final List<String> dumped = Files.readAllLines(fixture("wallet.dump.addresses"));
 		final List<LegacyKey> keys = WalletDump.keys(fixture("wallet.dump"));
@@ -368,12 +378,27 @@ public class WalletLedgerTest {
 			ledger.load(new EvmWalletStore(folder).save(wallet));
 
 			final WalletFunds funds = settle().funds();
+			final List<String> funded = inWalletOrder(wallet.legacy().addresses(), dumped.get(0), dumped.get(5));
+			final List<String> legacyOrder = Stream.concat(funded.stream(),
+				wallet.legacy().addresses().stream().filter(address -> !funded.contains(address))
+			).toList();
+			final List<WalletAddress> listed = funds.addresses();
 
-			assertEquals(0, new BigDecimal("42").compareTo(funds.total()));
-			assertEquals(new AddressBreakdown(2, 0, dumped.size() - 2), funds.breakdown());
+			assertEquals(0, new BigDecimal("1042").compareTo(funds.total()));
+			assertEquals(new AddressBreakdown(3, 0, EvmWallet.ADDRESSES + dumped.size() - 3), funds.breakdown());
 			assertEquals(2, funds.transactions().size());
-			assertEquals(inWalletOrder(wallet.legacy().addresses(), dumped.get(0), dumped.get(5)),
-				addressesOf(funds.snapshotAddresses())
+			assertEquals(funded, addressesOf(funds.snapshotAddresses()));
+			assertEquals(wallet.addresses(), listed.stream().limit(EvmWallet.ADDRESSES)
+				.map(WalletAddress::address).toList()
+			);
+			assertEquals(List.of(WalletAddress.Kind.EVM), listed.stream().limit(EvmWallet.ADDRESSES)
+				.map(WalletAddress::kind).distinct().toList()
+			);
+			assertEquals(legacyOrder, listed.stream().skip(EvmWallet.ADDRESSES)
+				.map(WalletAddress::address).toList()
+			);
+			assertTrue(stand.requests().stream().map(URI::toString).noneMatch(request -> request.contains("0x")),
+				stand.requests()::toString
 			);
 		} finally {
 			try (Stream<Path> files = Files.walk(folder)) {
