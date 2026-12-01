@@ -115,7 +115,10 @@ public class DumpFlowTest {
 
 		final Screen screen = settle(seed.click(CONFIRMED).submit(PASSWORD,
 			Map.of("password", SECRET, "repeat", SECRET)
-		)).click(ADDRESSES);
+		));
+
+		assertEquals("1,030.00", screen.find(".dashboard__total").text());
+		screen.click(ADDRESSES);
 
 		final List<String> listed = screen.document().select(".addresses__text").eachText();
 
@@ -130,6 +133,7 @@ public class DumpFlowTest {
 		screen.click(".addresses__kinds .filter[hx-vals*=NEW]");
 
 		assertEquals(newer, screen.document().select(".addresses__text").eachText());
+		assertEquals(List.of("10", "1", "0", "9"), screen.document().select(".summary__value").eachText());
 		assertEquals("1–10 of 10", screen.find(".addresses__range").text());
 		assertEquals(1, screen.document().select(".addresses__row--awaiting").size());
 		assertEquals("1,000.00 UGD",

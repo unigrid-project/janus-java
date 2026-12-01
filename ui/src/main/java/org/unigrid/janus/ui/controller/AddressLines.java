@@ -17,9 +17,11 @@
 package org.unigrid.janus.ui.controller;
 
 import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.EnumMap;
 import java.util.List;
 import java.util.Locale;
-import org.unigrid.janus.core.wallet.AddressBreakdown;
+import java.util.Map;
 import org.unigrid.janus.core.wallet.WalletAddress;
 import org.unigrid.janus.core.wallet.WalletFunds;
 import org.unigrid.janus.ui.view.AddressKind;
@@ -81,10 +83,10 @@ final class AddressLines {
 		final String sought = listing.query().toLowerCase(Locale.ROOT);
 
 		return funds.addresses().stream()
-			.filter(address -> listing.kind() == AddressKind.ALL || kindOf(address.kind()) == listing.kind())
+			.filter(address -> ofKind(address, listing))
 			.filter(address -> listing.standing() == AddressStanding.ALL
 				|| standingOf(address.standing()) == listing.standing())
-			.filter(address -> address.address().toLowerCase(Locale.ROOT).contains(sought))
+			.filter(address -> sought.isEmpty() || address.address().toLowerCase(Locale.ROOT).contains(sought))
 			.toList();
 	}
 
@@ -163,14 +165,22 @@ final class AddressLines {
 		};
 	}
 
-	private static List<AddressesView.Tally> standings(WalletFunds funds, Listing listing) {
-		final AddressBreakdown breakdown = funds.breakdown();
+	private static boolean ofKind(WalletAddress address, Listing listing) {
+		return listing.kind() == AddressKind.ALL || kindOf(address.kind()) == listing.kind();
+	}
 
-		return List.of(standingTally(AddressStanding.ALL, funds.addresses().size(), listing),
-			standingTally(AddressStanding.FUNDED, breakdown.withFunds(), listing),
-			standingTally(AddressStanding.HISTORY, breakdown.historyOnly(), listing),
-			standingTally(AddressStanding.UNUSED, breakdown.neverUsed(), listing)
-		);
+	/* Each figure counts what pressing it would list, so it follows the kind chosen. */
+	private static List<AddressesView.Tally> standings(WalletFunds funds, Listing listing) {
+		final Map<AddressStanding, Integer> counts = new EnumMap<>(AddressStanding.class);
+
+		funds.addresses().stream().filter(address -> ofKind(address, listing)).forEach(address -> {
+			counts.merge(AddressStanding.ALL, 1, Integer::sum);
+			counts.merge(standingOf(address.standing()), 1, Integer::sum);
+		});
+
+		return Arrays.stream(AddressStanding.values())
+			.map(standing -> standingTally(standing, counts.getOrDefault(standing, 0), listing))
+			.toList();
 	}
 
 	private static AddressesView.Tally standingTally(AddressStanding standing, int count, Listing listing) {
