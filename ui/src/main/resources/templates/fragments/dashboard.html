@@ -90,7 +90,8 @@
 						<span class="funded__dot" aria-hidden="true"></span>
 						<span class="funded__text" th:text="${holding.address()}">H6stkFpUvrJMqWigLfPwp3onsvzZzZuF7V</span>
 						<button class="funded__activity" type="button" hx-post="/action/activity"
-							th:hx-vals="${holding.vals()}">View activity →</button>
+							th:hx-vals="${holding.vals()}"
+							th:if="${holding.transactions() != '0'}">View activity →</button>
 					</div>
 					<div class="funded__figures">
 						<span class="funded__balance"><th:block th:replace="~{fragments/amount :: amount(${holding.balance()})}">23,815.40</th:block> <small class="funded__unit">UGD</small></span>
