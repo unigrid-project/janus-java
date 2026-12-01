@@ -1719,7 +1719,7 @@ main:has(> .app) {
    down the list. */
 .addresses__row {
 	display: grid;
-	grid-template-columns: 8px minmax(0, 1fr) 200px 158px;
+	grid-template-columns: 8px minmax(0, 1fr) 200px 168px;
 	align-items: center;
 	column-gap: 15px;
 	padding: 12px 20px;
@@ -1815,6 +1815,10 @@ main:has(> .app) {
 	align-items: center;
 	justify-content: flex-end;
 	gap: 8px;
+}
+
+.addresses__copy {
+	flex: none;
 }
 
 .addresses__copy svg {
