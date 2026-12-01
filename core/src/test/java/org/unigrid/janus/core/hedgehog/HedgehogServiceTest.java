@@ -352,6 +352,22 @@ public class HedgehogServiceTest {
 	}
 
 	@Example
+	public void shouldSayWhyTheLedgerCouldNotBeDownloaded() {
+		running.answer("/version", 202, "{\"version\":\"0.0.8\"}");
+		running.answer("/bootstrap", 503, "");
+		running.answer("/status", 200, "{\"status\":\"failed\",\"progress\":null,\"message\":\"No route\"}");
+
+		final HedgehogService service = service(new HedgehogClient(running.uri(), Duration.ofSeconds(2)),
+			nowhere(), new HedgehogInstaller(Releases.unpinned(home)), Duration.ofSeconds(1)
+		);
+
+		service.prepare();
+		assertTrue(settle(service).reason()
+			.startsWith("The legacy ledger could not be downloaded: No route; see "), service.state().reason()
+		);
+	}
+
+	@Example
 	public void shouldKeepWaitingWhileTheLedgerIsStillComing() {
 		running.answer("/version", 202, "{\"version\":\"0.0.8\"}");
 		running.answer("/bootstrap", 503, "");

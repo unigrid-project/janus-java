@@ -216,7 +216,7 @@ public class HedgehogClientTest {
 	public void shouldSayHowFarADownloadHasGot() {
 		hedgehog.answer("/status", 200, "{\"status\":\"downloading\",\"progress\":42}");
 
-		assertEquals(Optional.of(new HedgehogClient.Status("downloading", 42)), client.status());
+		assertEquals(Optional.of(new HedgehogClient.Status("downloading", 42, null)), client.status());
 		assertTrue(client.status().orElseThrow().downloading());
 	}
 
@@ -224,13 +224,21 @@ public class HedgehogClientTest {
 	public void shouldSayNothingOfProgressWhileTheSizeOfADownloadIsUnknown() {
 		hedgehog.answer("/status", 200, "{\"status\":\"downloading\",\"progress\":null}");
 
-		assertEquals(Optional.of(new HedgehogClient.Status("downloading", null)), client.status());
+		assertEquals(Optional.of(new HedgehogClient.Status("downloading", null, null)), client.status());
 	}
 
 	@Example
 	public void shouldSayItIsRunningWhenNothingIsDownloading() {
 		hedgehog.answer("/status", 200, "{\"status\":\"running\",\"progress\":100}");
 
+		assertFalse(client.status().orElseThrow().downloading());
+	}
+
+	@Example
+	public void shouldSayWhyADownloadFailed() {
+		hedgehog.answer("/status", 200, "{\"status\":\"failed\",\"progress\":null,\"message\":\"No route\"}");
+
+		assertEquals(Optional.of("No route"), client.status().orElseThrow().failure());
 		assertFalse(client.status().orElseThrow().downloading());
 	}
 

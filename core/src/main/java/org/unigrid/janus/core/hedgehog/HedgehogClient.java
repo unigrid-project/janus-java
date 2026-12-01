@@ -64,10 +64,18 @@ public class HedgehogClient implements AutoCloseable {
 	public record Version(String version) {
 	}
 
-	/** What Hedgehog is busy with: downloading, with the percentage done once it is known, or just running. */
-	public record Status(String status, Integer progress) {
+	/**
+	 * What Hedgehog is busy with: downloading, with the percentage done once it is known, running, or running
+	 * after a download that failed, which its message says why.
+	 */
+	public record Status(String status, Integer progress, String message) {
 		public boolean downloading() {
 			return "downloading".equals(status);
+		}
+
+		/** Why the last download failed, when Hedgehog says it did. */
+		public Optional<String> failure() {
+			return "failed".equals(status) ? Optional.ofNullable(message) : Optional.empty();
 		}
 	}
 

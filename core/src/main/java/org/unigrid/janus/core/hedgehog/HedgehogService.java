@@ -283,7 +283,8 @@ public class HedgehogService {
 			try {
 				return client.snapshot();
 			} catch (SnapshotMissing e) {
-				final Optional<Status> busy = client.status().filter(Status::downloading);
+				final Optional<Status> status = client.status();
+				final Optional<Status> busy = status.filter(Status::downloading);
 
 				if (busy.isPresent()) {
 					final Integer progress = busy.get().progress();
@@ -300,12 +301,18 @@ public class HedgehogService {
 					state = HedgehogState.fetching(progress);
 					deadline = Instant.now().plus(startTimeout);
 				} else if (Instant.now().isAfter(deadline)) {
-					throw new IllegalStateException(
-						"The legacy ledger could not be downloaded; see " + logFile, e);
+					final String failure = "The legacy ledger could not be downloaded" + why(status);
+
+					throw new IllegalStateException(failure + "; see " + logFile, e);
 				}
 
 				pause();
 			}
 		}
+	}
+
+	/* Hedgehog tries a failed download again, so the reason it gives only ends the wait and never cuts it short. */
+	private static String why(final Optional<Status> status) {
+		return status.flatMap(Status::failure).map(reason -> ": " + reason).orElse("");
 	}
 }
