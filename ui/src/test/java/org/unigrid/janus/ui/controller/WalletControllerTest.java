@@ -341,6 +341,20 @@ public class WalletControllerTest {
 	}
 
 	@Example
+	public void shouldTakeWhatIsTypedAlongWithAPageOrAFigure() throws Exception {
+		chooseTheFixture();
+		settle(controller.onClickContinue());
+		addressesScreen("");
+
+		final AddressesBodyView paged = controller.onAddressesPage(Form.parse("aq=H&page=2"));
+
+		assertEquals("H", addressesScreen("").query());
+		assertEquals(2, paged.pager().number());
+		assertEquals(2, controller.onAddressesPage(Form.parse("aq=H&page=2")).pager().number());
+		assertEquals(addresses.get(3), addressesScreen("standing=ALL&aq=" + addresses.get(3)).query());
+	}
+
+	@Example
 	public void shouldKeepTheNarrowingWhenTheTabIsLeftAndForgetItWhenAWalletIsOpened() throws Exception {
 		chooseTheFixture();
 		stand.address(addresses.get(0), "60", entry("aa", 1, "60", EntryKind.RECEIVED));

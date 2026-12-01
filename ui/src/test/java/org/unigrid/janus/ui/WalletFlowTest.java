@@ -189,6 +189,11 @@ public class WalletFlowTest {
 		screen.trigger("input[name=aq]", Map.of("aq", "no such address"));
 		assertEquals("No address matches your filter.", screen.find(".ledger__empty").text());
 
+		screen.trigger("input[name=aq]", Map.of("aq", "H"));
+		screen.click(".addresses__next");
+		assertEquals("H", screen.find("input[name=aq]").val());
+		assertEquals("26–50 of 106", screen.find(".addresses__range").text());
+
 		screen.trigger("input[name=aq]", Map.of("aq", ""));
 
 		for (int page = 0; page < 4; page++) {

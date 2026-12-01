@@ -77,6 +77,28 @@ public class AddressesIT extends BrowserTest {
 	}
 
 	@Example
+	public void shouldKeepTheTypedFilterWhenAPageOrAFigureIsPressedAtOnce() throws Exception {
+		openTheAddresses();
+
+		final Locator box = page().locator(".addresses__head input[name=aq]");
+
+		box.pressSequentially("H");
+		page().click(".addresses__next");
+
+		assertThat(page().locator(RANGE)).hasText("26–50 of 106");
+		assertThat(box).hasValue("H");
+
+		final String address = rig().addresses().get(30);
+
+		box.fill("");
+		box.pressSequentially(address);
+		page().click(".summary:has-text('All addresses')");
+
+		assertThat(page().locator(ROWS)).hasCount(1);
+		assertThat(box).hasValue(address);
+	}
+
+	@Example
 	public void shouldNarrowTheListToTheStandingPressed() throws Exception {
 		final AddressTransaction in = entry("bb", 2, "5", EntryKind.RECEIVED);
 		final AddressTransaction out = entry("cc", 3, "-5", EntryKind.SENT);

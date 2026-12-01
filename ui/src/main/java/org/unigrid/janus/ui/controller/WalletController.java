@@ -29,6 +29,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Predicate;
 import java.util.stream.Stream;
 import lombok.extern.slf4j.Slf4j;
@@ -96,7 +97,9 @@ public class WalletController {
 	private volatile boolean listingFunded;
 	private volatile int fundedPage = 1;
 	private volatile String fundedQuery = "";
-	private volatile AddressLines.Listing listing = AddressLines.Listing.EVERYTHING;
+	private final AtomicReference<AddressLines.Listing> listing = new AtomicReference<>(
+		AddressLines.Listing.EVERYTHING
+	);
 	private volatile String shown = "";
 
 	@Inject
@@ -137,7 +140,7 @@ public class WalletController {
 		filter = Filter.ALL;
 		query = "";
 		listingFunded = false;
-		listing = AddressLines.Listing.EVERYTHING;
+		listing.set(AddressLines.Listing.EVERYTHING);
 		return app();
 	}
 
@@ -206,30 +209,46 @@ public class WalletController {
 	public AppView onClickAddresses(Form form) {
 		tab = Tab.ADDRESSES;
 		listingFunded = false;
-
-		if (form.has("kind")) {
-			listing = listing.withKind(AddressKind.valueOf(form.get("kind")));
-		}
-
-		if (form.has("standing")) {
-			listing = listing.withStanding(AddressStanding.valueOf(form.get("standing")));
-		}
-
+		listing.updateAndGet(current -> chosen(current, form));
 		return app();
 	}
 
-	/* A filter starts again at the first page, a page keeps the filter. */
+	/*
+	 * A filter starts again at the first page, a page keeps the filter. Requests are answered side by side, so
+	 * the list drawn is the one this request asked for, whatever another has changed meanwhile.
+	 */
 	@Action("addresses-page")
 	public AddressesBodyView onAddressesPage(Form form) {
-		if (form.get("aq") != null) {
-			listing = listing.withQuery(form.get("aq").strip());
+		final AddressLines.Listing next = listing.updateAndGet(current -> paged(current, form));
+
+		return AddressLines.page(loaded(), next);
+	}
+
+	private static AddressLines.Listing chosen(AddressLines.Listing current, Form form) {
+		AddressLines.Listing next = typed(current, form);
+
+		if (form.has("kind")) {
+			next = next.withKind(AddressKind.valueOf(form.get("kind")));
 		}
 
-		if (form.has("page")) {
-			listing = listing.withPage(Integer.parseInt(form.get("page")));
+		if (form.has("standing")) {
+			next = next.withStanding(AddressStanding.valueOf(form.get("standing")));
 		}
 
-		return AddressLines.page(loaded(), listing);
+		return next;
+	}
+
+	private static AddressLines.Listing paged(AddressLines.Listing current, Form form) {
+		final AddressLines.Listing next = typed(current, form);
+
+		return form.has("page") ? next.withPage(Integer.parseInt(form.get("page"))) : next;
+	}
+
+	/* Every control sends what the filter box holds; only a change of it starts again at the first page. */
+	private static AddressLines.Listing typed(AddressLines.Listing current, Form form) {
+		final String sent = form.get("aq");
+
+		return sent == null || sent.strip().equals(current.query()) ? current : current.withQuery(sent.strip());
 	}
 
 	@Action("activity-rows")
@@ -294,7 +313,7 @@ public class WalletController {
 			final View screen = switch (tab) {
 				case DASHBOARD -> dashboard(funds);
 				case ACTIVITY -> activity(funds);
-				case ADDRESSES -> AddressLines.of(funds, listing);
+				case ADDRESSES -> AddressLines.of(funds, listing.get());
 			};
 
 			return new AppView(tab, chip(funds), false, arriving(screen), screen);

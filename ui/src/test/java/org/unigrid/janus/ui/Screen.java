@@ -40,7 +40,7 @@ import org.unigrid.oriel.server.Client;
  */
 public final class Screen {
 	private static final Set<String> UNDERSTOOD = Set.of("hx-post", "hx-target", "hx-swap", "hx-trigger", "hx-vals",
-		"hx-params"
+		"hx-params", "hx-include", "hx-sync"
 	);
 	private static final String NO_PARAMS = "none";
 	private static final String OUTER = "outerHTML";
@@ -117,7 +117,14 @@ public final class Screen {
 	 * out; those are handed in, since no script runs here.
 	 */
 	public Screen trigger(final String css, final Map<String, String> values) throws Exception {
-		return send(find(css), values);
+		final Element element = find(css);
+
+		/* A field keeps what was typed into it, for the controls that send it along later. */
+		if (values.containsKey(element.attr("name"))) {
+			element.attr("value", values.get(element.attr("name")));
+		}
+
+		return send(element, values);
 	}
 
 	/** Submits a form with what its fields hold, after the given fields are typed into. */
@@ -152,12 +159,20 @@ public final class Screen {
 		return this;
 	}
 
-	/* htmx sends the control's own value and its fixed values, and what its script works out on top. */
+	/*
+	 * htmx sends the control's own value, the fields it includes and its fixed values, and what its script works
+	 * out on top. Requests are sent one at a time here, so how it orders overlapping ones has nothing to play out.
+	 */
 	private static Map<String, String> sent(final Element element, final Map<String, String> values) {
 		final Map<String, String> sent = new LinkedHashMap<>();
 
 		if (element.hasAttr("name")) {
 			sent.put(element.attr("name"), element.attr("value"));
+		}
+
+		if (element.hasAttr("hx-include")) {
+			element.ownerDocument().select(element.attr("hx-include"))
+				.forEach(field -> sent.put(field.attr("name"), field.attr("value")));
 		}
 
 		if (element.hasAttr("hx-vals") && !element.attr("hx-vals").startsWith(SCRIPTED)) {
