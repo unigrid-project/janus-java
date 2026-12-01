@@ -45,6 +45,9 @@
 			</div>
 		</header>
 
+		<!-- Looks every so often for mints that came since the wallet was read. -->
+		<span class="refresh" hidden hx-post="/action/wallet-refresh" hx-trigger="every 30s" hx-swap="innerHTML"></span>
+
 		<main data-failure-host>
 			<th:block th:with="view=${view.content()}">
 				<section th:replace="~{__${view.template()}__}"></section>

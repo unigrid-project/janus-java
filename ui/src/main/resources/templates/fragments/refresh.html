@@ -1,0 +1,9 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+	<body>
+		<th:block th:fragment="refresh">
+			<span th:if="${view.changed()}" hx-post="/action/wallet-status" hx-trigger="load" hx-target="#app"
+				hx-swap="outerHTML"></span>
+		</th:block>
+	</body>
+</html>

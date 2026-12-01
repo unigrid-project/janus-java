@@ -540,6 +540,52 @@ public class WalletControllerTest {
 	}
 
 	@Example
+	public void shouldAskForNoRefreshWithNoWalletChosen() {
+		assertFalse(controller.onRefresh().changed());
+	}
+
+	@Example
+	public void shouldAskForNoRefreshBeforeTheWalletIsDrawn() throws Exception {
+		chooseTheFixture();
+		controller.onClickContinue();
+
+		assertFalse(controller.onRefresh().changed());
+	}
+
+	private boolean awaitRefresh() throws InterruptedException {
+		final Instant deadline = Instant.now().plusSeconds(20);
+
+		while (Instant.now().isBefore(deadline)) {
+			Thread.sleep(25);
+
+			if (controller.onRefresh().changed()) {
+				return true;
+			}
+		}
+
+		return false;
+	}
+
+	@Example
+	public void shouldAskForAFreshScreenWhenTheMintsChangedAndNotOnceItIsDrawnAgain() throws Exception {
+		chooseTheFixture();
+		stand.address(addresses.get(0), "480", entry("aa", 1, "480", EntryKind.RECEIVED));
+		settle(controller.onClickContinue());
+
+		assertFalse(controller.onRefresh().changed());
+
+		stand.address(addresses.get(0), "1000", entry("aa", 1, "480", EntryKind.RECEIVED),
+			entry("bb", 2, "520", EntryKind.RECEIVED)
+		).mint(addresses.get(0), 3200000, "520");
+
+		assertTrue(awaitRefresh());
+
+		controller.onPoll();
+
+		assertFalse(controller.onRefresh().changed());
+	}
+
+	@Example
 	public void shouldBeFoundAndWiredByTheContainer() {
 		try (SeContainer container = SeContainerInitializer.newInstance().initialize()) {
 			final Actions actions = Actions.discovered(

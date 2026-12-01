@@ -29,6 +29,7 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Predicate;
 import java.util.stream.Stream;
@@ -64,6 +65,7 @@ import org.unigrid.janus.ui.view.ImportView;
 import org.unigrid.janus.ui.view.PreparingView.Step.State;
 import org.unigrid.janus.ui.view.PreparingView.Step;
 import org.unigrid.janus.ui.view.PreparingView;
+import org.unigrid.janus.ui.view.RefreshView;
 import org.unigrid.janus.ui.view.RowsView;
 import org.unigrid.janus.ui.view.Times;
 import org.unigrid.janus.ui.view.WelcomeView;
@@ -101,6 +103,7 @@ public class WalletController {
 		AddressLines.Listing.EVERYTHING
 	);
 	private volatile String shown = "";
+	private volatile WalletFunds drawn;
 
 	@Inject
 	public WalletController(final ChosenWallet chosen, final WalletChoice choice, final HedgehogService hedgehog,
@@ -147,6 +150,22 @@ public class WalletController {
 	@Action("wallet-status")
 	public AppView onPoll() {
 		return app();
+	}
+
+	/* Asked for every so often by the page. The screen is drawn again only once there is something new to show. */
+	@Action("wallet-refresh")
+	public RefreshView onRefresh() {
+		final Optional<Path> wallet = chosen.remembered();
+
+		if (wallet.isEmpty() || drawn == null) {
+			return new RefreshView(false);
+		}
+
+		ledger.refresh(wallet.get());
+
+		final WalletFunds funds = ledger.state().funds();
+
+		return new RefreshView(funds != null && funds != drawn);
 	}
 
 	@Action("wallet-retry")
@@ -314,6 +333,9 @@ public class WalletController {
 
 		if (read.phase() == LedgerState.Phase.LOADED) {
 			final WalletFunds funds = read.funds();
+
+			drawn = funds;
+
 			final View screen = switch (tab) {
 				case DASHBOARD -> dashboard(funds);
 				case ACTIVITY -> activity(funds);

@@ -23,6 +23,7 @@ import java.net.URLEncoder;
 import java.net.http.HttpResponse;
 import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -239,15 +240,30 @@ public final class Screen {
 	}
 
 	private static void swap(final Element target, final String style, final String html) {
-		if (!OUTER.equals(style)) {
-			throw new UnsupportedOperationException("Only hx-swap=\"outerHTML\" is played out, not " + style);
+		final List<Element> arrived = Jsoup.parseBodyFragment(html).body().children();
+
+		if (OUTER.equals(style)) {
+			for (final Element element : arrived) {
+				target.before(element.clone());
+			}
+
+			target.remove();
+			return;
 		}
 
-		for (final Element arrived : Jsoup.parseBodyFragment(html).body().children()) {
-			target.before(arrived.clone());
+		if (INNER.equals(style)) {
+			target.empty();
+
+			for (final Element element : arrived) {
+				target.appendChild(element.clone());
+			}
+
+			return;
 		}
 
-		target.remove();
+		throw new UnsupportedOperationException(
+			"Only hx-swap=\"outerHTML\" and \"innerHTML\" are played out, not " + style
+		);
 	}
 
 	private static String encode(final Map<String, String> values) {

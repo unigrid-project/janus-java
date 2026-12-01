@@ -44,6 +44,8 @@ public class WalletFlowTest {
 	private static final String ACTIVITY = "button.app__tab[hx-post=/action/activity]";
 	private static final String ADDRESSES = "button.app__tab[hx-post=/action/addresses]";
 	private static final String FUNDED = ".stat[hx-post=/action/dashboard]";
+	private static final String REFRESH = ".refresh";
+	private static final String REFRESHED = ".refresh [hx-post=/action/wallet-status]";
 
 	private ControlCenterRig rig;
 
@@ -284,6 +286,30 @@ public class WalletFlowTest {
 	}
 
 	@Example
+	public void shouldDrawTheWalletAgainOnceTheMintsChange() throws Exception {
+		final String funded = rig.addresses().get(0);
+
+		rig.hedgehog().address(funded, "480", entry("aa", 1, "480", EntryKind.RECEIVED));
+
+		final Screen screen = settle(continueWithTheWalletLeftBehind());
+
+		assertEquals("480.00", screen.find(".dashboard__total").text());
+
+		rig.hedgehog().address(funded, "1000", entry("aa", 1, "480", EntryKind.RECEIVED),
+			entry("bb", 2, "520", EntryKind.RECEIVED)
+		).mint(funded, 3200000, "520");
+
+		for (int i = 0; i < 200 && screen.document().select(REFRESHED).isEmpty(); i++) {
+			Thread.sleep(25);
+			screen.trigger(REFRESH, Map.of());
+		}
+
+		screen.trigger(REFRESHED, Map.of());
+
+		assertEquals("1,000.00", settle(screen).find(".dashboard__total").text());
+	}
+
+	@Example
 	public void shouldKnowEveryActionTheWalletCanSend() throws Exception {
 		rig.hedgehog().address(rig.addresses().get(0), "1", entry("aa", 1, "1", EntryKind.RECEIVED));
 
@@ -307,7 +333,7 @@ public class WalletFlowTest {
 		}
 
 		assertTrue(sent.containsAll(Set.of("/action/dashboard", "/action/activity", "/action/activity-rows",
-			"/action/export-csv")), sent::toString
+			"/action/export-csv", "/action/wallet-refresh")), sent::toString
 		);
 		assertFalse(sent.isEmpty());
 	}

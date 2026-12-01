@@ -18,6 +18,7 @@ package org.unigrid.janus.e2e;
 
 import com.microsoft.playwright.Locator;
 import com.microsoft.playwright.Page;
+import com.microsoft.playwright.assertions.LocatorAssertions;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
@@ -150,6 +151,22 @@ public class AddressesIT extends BrowserTest {
 		assertThat(page().locator("input[name=q]")).hasValue(rig().addresses().get(0));
 		assertThat(page().locator("#rows details")).hasCount(1);
 		assertThat(page().locator("#rows .ledger__txid")).hasText("aa");
+	}
+
+	/* Waits out the page's own look for new mints, which comes every thirty seconds. */
+	@Example
+	public void shouldShowAMintThatComesWhileTheWalletIsOpenAndCountItOnce() throws Exception {
+		openTheAddresses();
+
+		final String owed = rig().addresses().get(0);
+
+		rig().hedgehog().address(owed, "25").mint(owed, 3_200_000, "25");
+
+		assertThat(page().locator(".summary__value")).hasText(new String[] {"106", "1", "0", "105"},
+			new LocatorAssertions.HasTextOptions().setTimeout(75_000)
+		);
+		assertThat(page().locator(".addresses__balance").first()).containsText("25");
+		assertThat(page().locator(ADDRESSES)).hasClass(Pattern.compile(".*app__tab--active.*"));
 	}
 
 	@Example
