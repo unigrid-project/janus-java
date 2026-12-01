@@ -224,8 +224,9 @@ public class WalletController {
 		return AddressLines.page(loaded(), next);
 	}
 
+	/* The dashboard leads to all of the addresses, so it asks for whatever narrowed them to be forgotten. */
 	private static AddressLines.Listing chosen(AddressLines.Listing current, Form form) {
-		AddressLines.Listing next = typed(current, form);
+		AddressLines.Listing next = form.has("reset") ? AddressLines.Listing.EVERYTHING : typed(current, form);
 
 		if (form.has("kind")) {
 			next = next.withKind(AddressKind.valueOf(form.get("kind")));

@@ -106,6 +106,7 @@ public class DashboardViewTest {
 			html.selectFirst(".dashboard__addresses .dashboard__addresses-all").attr("hx-post")
 		);
 		assertEquals("view all →", html.selectFirst(".dashboard__addresses-all").text());
+		assertEquals("{\"reset\":\"true\"}", html.selectFirst(".dashboard__addresses-all").attr("hx-vals"));
 	}
 
 	@Example

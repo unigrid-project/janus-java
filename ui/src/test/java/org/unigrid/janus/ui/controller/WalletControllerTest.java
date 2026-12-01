@@ -341,6 +341,19 @@ public class WalletControllerTest {
 	}
 
 	@Example
+	public void shouldForgetTheNarrowingWhenAskedForAllOfTheAddresses() throws Exception {
+		chooseTheFixture();
+		stand.address(addresses.get(0), "60", entry("aa", 1, "60", EntryKind.RECEIVED));
+		settle(controller.onClickContinue());
+		addressesScreen("standing=FUNDED");
+
+		final AddressesView all = addressesScreen("reset=true");
+
+		assertFalse(all.body().filtered());
+		assertEquals(25, all.body().lines().size());
+	}
+
+	@Example
 	public void shouldTakeWhatIsTypedAlongWithAPageOrAFigure() throws Exception {
 		chooseTheFixture();
 		settle(controller.onClickContinue());
