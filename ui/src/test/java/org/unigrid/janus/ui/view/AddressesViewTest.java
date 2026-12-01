@@ -133,6 +133,14 @@ public class AddressesViewTest {
 	}
 
 	@Example
+	public void shouldOfferToCopyEachAddressItLists() {
+		final Document html = render(view("", KINDS, LINES, Pager.of(3, 1, 25), false));
+
+		assertEquals(List.of("Hone", "H6stk", "Hnew"), html.select(".addresses__copy").eachAttr("data-copy"));
+		assertEquals("Copy H6stk", html.select(".addresses__copy").get(1).attr("aria-label"));
+	}
+
+	@Example
 	public void shouldReplaceOnlyTheListWhenPagingOrFiltering() {
 		final Document html = render(view("", KINDS, LINES, Pager.of(4222, 1, 25), false));
 

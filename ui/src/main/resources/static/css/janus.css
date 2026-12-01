@@ -1787,6 +1787,29 @@ main:has(> .app) {
 	gap: 8px;
 }
 
+.addresses__copy svg {
+	width: 12px;
+	height: 12px;
+	stroke: currentColor;
+	stroke-width: 1.2;
+	fill: none;
+}
+
+/* The button shows a tick for a moment once the address is on the clipboard. */
+.addresses__copy-done,
+.addresses__copy[data-copied] .addresses__copy-idle {
+	display: none;
+}
+
+.addresses__copy[data-copied] .addresses__copy-done {
+	display: block;
+}
+
+.addresses__copy[data-copied] {
+	border-color: var(--up);
+	color: var(--up);
+}
+
 .addresses__foot {
 	margin: 12px 0 0;
 	font-family: var(--font-mono);

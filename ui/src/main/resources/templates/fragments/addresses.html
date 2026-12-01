@@ -59,6 +59,11 @@
 					<span class="addresses__actions">
 						<button class="addresses__activity" type="button" hx-post="/action/activity"
 							th:hx-vals="${line.vals()}" th:if="${line.active()}">View activity →</button>
+						<button class="addresses__copy" type="button" th:data-copy="${line.address()}"
+							th:aria-label="'Copy ' + ${line.address()}" title="Copy address">
+							<svg class="addresses__copy-idle" viewBox="0 0 12 12" aria-hidden="true"><rect x="4" y="4" width="7" height="7" rx="1.5"/><path d="M8 4V2.5A1.5 1.5 0 0 0 6.5 1h-4A1.5 1.5 0 0 0 1 2.5v4A1.5 1.5 0 0 0 2.5 8H4"/></svg>
+							<svg class="addresses__copy-done" viewBox="0 0 12 12" aria-hidden="true"><path d="M2 6.5l2.6 2.6L10 3.5"/></svg>
+						</button>
 					</span>
 				</div>
 			</th:block>
