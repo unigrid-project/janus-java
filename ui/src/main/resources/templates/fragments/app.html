@@ -14,6 +14,8 @@
 					th:classappend="${view.on('DASHBOARD')} ? 'app__tab--active'">Dashboard</button>
 				<button class="app__tab" type="button" hx-post="/action/activity" th:disabled="${view.preparing()}"
 					th:classappend="${view.on('ACTIVITY')} ? 'app__tab--active'">Activity</button>
+				<button class="app__tab" type="button" hx-post="/action/addresses" th:disabled="${view.preparing()}"
+					th:classappend="${view.on('ADDRESSES')} ? 'app__tab--active'">Addresses</button>
 				<button class="app__tab" type="button" disabled aria-disabled="true"
 					title="Coming in a later release">Gridnodes</button>
 				<button class="app__tab" type="button" disabled aria-disabled="true"

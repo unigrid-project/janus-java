@@ -26,7 +26,8 @@ import org.unigrid.oriel.server.action.View;
 public record AppView(Tab tab, String chip, boolean preparing, boolean entering, View screen) implements View {
 	public enum Tab {
 		DASHBOARD,
-		ACTIVITY
+		ACTIVITY,
+		ADDRESSES
 	}
 
 	public boolean on(final String name) {

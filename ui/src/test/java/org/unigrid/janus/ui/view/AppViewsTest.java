@@ -91,6 +91,20 @@ public class AppViewsTest {
 	}
 
 	@Example
+	public void shouldOpenTheAddressesTabAndHoldItBackWhilePreparing() {
+		final Document active = render(new AppView(Tab.ADDRESSES, "LEDGER FROZEN", false, false,
+			new PreparingView(STARTING, null, false)
+		));
+		final Document preparing = render(new AppView(Tab.ADDRESSES, "PREPARING", true, false,
+			new PreparingView(STARTING, null, false)
+		));
+
+		assertTrue(active.selectFirst("[hx-post=/action/addresses]").hasClass("app__tab--active"));
+		assertFalse(active.selectFirst("[hx-post=/action/addresses]").hasAttr("disabled"));
+		assertTrue(preparing.selectFirst("[hx-post=/action/addresses]").hasAttr("disabled"));
+	}
+
+	@Example
 	public void shouldOfferARetryAndAnotherWalletOnlyWhenTheWalletWasTheProblem() {
 		final Document retryOnly = render(new AppView(Tab.DASHBOARD, "PREPARING", false, false,
 			new PreparingView(STARTING, "Hedgehog stopped answering", false)

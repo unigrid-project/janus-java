@@ -43,6 +43,9 @@ import org.unigrid.janus.core.hedgehog.HedgehogService;
 import org.unigrid.janus.core.hedgehog.HedgehogStand;
 import org.unigrid.janus.core.wallet.WalletLedger;
 import org.unigrid.janus.ui.view.ActivityView;
+import org.unigrid.janus.ui.view.AddressStanding;
+import org.unigrid.janus.ui.view.AddressesBodyView;
+import org.unigrid.janus.ui.view.AddressesView;
 import org.unigrid.janus.ui.view.AppView;
 import org.unigrid.janus.ui.view.DashboardView.FundedPage;
 import org.unigrid.janus.ui.view.DashboardView.Holding;
@@ -290,6 +293,91 @@ public class WalletControllerTest {
 		assertThrows(IllegalStateException.class, () -> controller.onFundedPage(Form.parse("page=2")));
 	}
 
+	private AddressesView addressesScreen(final String form) {
+		return assertInstanceOf(AddressesView.class, controller.onClickAddresses(Form.parse(form)).screen());
+	}
+
+	@Example
+	public void shouldListTheAddressesTwentyFiveAtATimeWithTheFundedOnesFirst() throws Exception {
+		chooseTheFixture();
+		stand.address(addresses.get(3), "60", entry("aa", 1, "60", EntryKind.RECEIVED))
+			.address(addresses.get(0), "480", entry("bb", 2, "480", EntryKind.RECEIVED));
+		settle(controller.onClickContinue());
+
+		final AddressesView view = addressesScreen("");
+		final List<AddressesView.Line> lines = view.body().lines();
+		final int pages = (addresses.size() + AddressLines.SIZE - 1) / AddressLines.SIZE;
+
+		assertEquals(AddressLines.SIZE, lines.size());
+		assertEquals(List.of(addresses.get(0), addresses.get(3)),
+			lines.stream().map(AddressesView.Line::address).limit(2).toList()
+		);
+		assertEquals("Legacy · from the frozen chain", lines.getFirst().heading());
+		assertNull(lines.get(1).heading());
+		assertEquals(pages, view.body().pager().pages());
+		assertEquals(pages, controller.onAddressesPage(Form.parse("page=99")).pager().number());
+	}
+
+	@Example
+	public void shouldStartOverAtTheFirstPageWhenTheAddressesAreNarrowed() throws Exception {
+		chooseTheFixture();
+		stand.address(addresses.get(3), "60", entry("aa", 1, "60", EntryKind.RECEIVED));
+		settle(controller.onClickContinue());
+
+		addressesScreen("");
+		assertEquals(2, controller.onAddressesPage(Form.parse("page=2")).pager().number());
+		assertEquals(1, addressesScreen("standing=FUNDED").body().pager().number());
+
+		addressesScreen("standing=ALL");
+		controller.onAddressesPage(Form.parse("page=2"));
+
+		final AddressesBodyView searched = controller.onAddressesPage(Form.parse("aq=" + addresses.get(3)));
+
+		assertEquals(1, searched.pager().number());
+		assertTrue(searched.filtered());
+		assertEquals(List.of(addresses.get(3)),
+			searched.lines().stream().map(AddressesView.Line::address).toList()
+		);
+	}
+
+	@Example
+	public void shouldKeepTheNarrowingWhenTheTabIsLeftAndForgetItWhenAWalletIsOpened() throws Exception {
+		chooseTheFixture();
+		stand.address(addresses.get(0), "60", entry("aa", 1, "60", EntryKind.RECEIVED));
+		settle(controller.onClickContinue());
+
+		assertEquals(1, addressesScreen("standing=FUNDED").body().lines().size());
+		controller.onClickDashboard(Form.parse(""));
+		controller.onClickActivity(Form.parse("filter=ALL"));
+
+		final AddressesView kept = addressesScreen("");
+
+		assertTrue(kept.body().filtered());
+		assertEquals(1, kept.body().lines().size());
+		assertTrue(kept.standings().stream()
+			.anyMatch(tally -> AddressStanding.FUNDED.vals().equals(tally.vals()) && tally.active())
+		);
+
+		settle(controller.open(choice.backup().orElseThrow()));
+		assertFalse(addressesScreen("").body().filtered());
+	}
+
+	@Example
+	public void shouldCloseTheFundedDialogWhenTheAddressesTabOpens() throws Exception {
+		chooseTheFixture();
+		stand.address(addresses.get(0), "60", entry("aa", 1, "60", EntryKind.RECEIVED));
+		settle(controller.onClickContinue());
+
+		assertTrue(dashboardOf("funded=true").listingFunded());
+		addressesScreen("");
+		assertFalse(dashboardOf("").listingFunded());
+	}
+
+	@Example
+	public void shouldHaveNoAddressPageBeforeTheWalletIsLoaded() {
+		assertThrows(IllegalStateException.class, () -> controller.onAddressesPage(Form.parse("page=2")));
+	}
+
 	@Example
 	public void shouldListAnAddressAwaitingItsMintWithoutALastMonth() throws Exception {
 		chooseTheFixture();
@@ -381,6 +469,8 @@ public class WalletControllerTest {
 		assertFalse(controller.onPoll().entering());
 		assertTrue(controller.onClickActivity(Form.parse("filter=ALL")).entering());
 		assertFalse(controller.onClickActivity(Form.parse("filter=SENT")).entering());
+		assertTrue(controller.onClickAddresses(Form.parse("")).entering());
+		assertFalse(controller.onClickAddresses(Form.parse("")).entering());
 		assertTrue(controller.onClickDashboard(Form.parse("")).entering());
 		assertFalse(controller.onClickDashboard(Form.parse("funded=true")).entering());
 		assertTrue(assertInstanceOf(AppView.class, controller.start()).entering());
@@ -416,7 +506,8 @@ public class WalletControllerTest {
 			);
 
 			for (final String action : List.of("open-wallet", "wallet-status", "wallet-retry", "choose-another",
-				"dashboard", "activity", "activity-rows", "activity-more", "export-csv")) {
+				"dashboard", "activity", "activity-rows", "activity-more", "export-csv", "addresses",
+				"addresses-page")) {
 				assertTrue(actions.knows(action), action);
 			}
 		}

@@ -46,6 +46,9 @@ import org.unigrid.janus.core.wallet.WalletTransaction.Kind;
 import org.unigrid.janus.core.wallet.WalletTransaction;
 import org.unigrid.janus.ui.view.ActivityView.Summary;
 import org.unigrid.janus.ui.view.ActivityView;
+import org.unigrid.janus.ui.view.AddressKind;
+import org.unigrid.janus.ui.view.AddressStanding;
+import org.unigrid.janus.ui.view.AddressesBodyView;
 import org.unigrid.janus.ui.view.Amounts;
 import org.unigrid.janus.ui.view.AppView.Tab;
 import org.unigrid.janus.ui.view.AppView;
@@ -93,6 +96,7 @@ public class WalletController {
 	private volatile boolean listingFunded;
 	private volatile int fundedPage = 1;
 	private volatile String fundedQuery = "";
+	private volatile AddressLines.Listing listing = AddressLines.Listing.EVERYTHING;
 	private volatile String shown = "";
 
 	@Inject
@@ -133,6 +137,7 @@ public class WalletController {
 		filter = Filter.ALL;
 		query = "";
 		listingFunded = false;
+		listing = AddressLines.Listing.EVERYTHING;
 		return app();
 	}
 
@@ -197,6 +202,36 @@ public class WalletController {
 		return app();
 	}
 
+	@Action("addresses")
+	public AppView onClickAddresses(Form form) {
+		tab = Tab.ADDRESSES;
+		listingFunded = false;
+
+		if (form.has("kind")) {
+			listing = listing.withKind(AddressKind.valueOf(form.get("kind")));
+		}
+
+		if (form.has("standing")) {
+			listing = listing.withStanding(AddressStanding.valueOf(form.get("standing")));
+		}
+
+		return app();
+	}
+
+	/* A filter starts again at the first page, a page keeps the filter. */
+	@Action("addresses-page")
+	public AddressesBodyView onAddressesPage(Form form) {
+		if (form.get("aq") != null) {
+			listing = listing.withQuery(form.get("aq").strip());
+		}
+
+		if (form.has("page")) {
+			listing = listing.withPage(Integer.parseInt(form.get("page")));
+		}
+
+		return AddressLines.page(loaded(), listing);
+	}
+
 	@Action("activity-rows")
 	public RowsView onSearch(final Form form) {
 		query = Objects.requireNonNullElse(form.get("q"), "").strip();
@@ -255,9 +290,14 @@ public class WalletController {
 		}
 
 		if (read.phase() == LedgerState.Phase.LOADED) {
-			final View screen = tab == Tab.DASHBOARD ? dashboard(read.funds()) : activity(read.funds());
+			final WalletFunds funds = read.funds();
+			final View screen = switch (tab) {
+				case DASHBOARD -> dashboard(funds);
+				case ACTIVITY -> activity(funds);
+				case ADDRESSES -> AddressLines.of(funds, listing);
+			};
 
-			return new AppView(tab, chip(read.funds()), false, arriving(screen), screen);
+			return new AppView(tab, chip(funds), false, arriving(screen), screen);
 		}
 
 		final String failure = service.phase() == HedgehogState.Phase.FAILED ? service.reason()
