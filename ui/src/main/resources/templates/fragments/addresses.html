@@ -12,13 +12,16 @@
 					<input type="search" name="aq" th:value="${view.query()}" placeholder="Filter by address"
 						autocomplete="off" spellcheck="false" hx-post="/action/addresses-page"
 						hx-trigger="input changed delay:300ms, search" hx-target="#addresses-body" hx-swap="outerHTML"
+						hx-include="[name=kind], [name=standing]"
 						hx-sync="closest .addresses:replace">
 				</label>
 			</header>
+			<input type="hidden" name="kind" th:value="${view.kind()}">
+			<input type="hidden" name="standing" th:value="${view.standing()}">
 			<div class="addresses__summaries">
 				<button th:each="tally : ${view.standings()}" class="summary" type="button" hx-post="/action/addresses"
 					th:hx-vals="${tally.vals()}" th:disabled="${tally.empty()}"
-					th:classappend="${tally.active()} ? 'summary--active'" hx-include="[name=aq]"
+					th:classappend="${tally.active()} ? 'summary--active'" hx-include="[name=aq], [name=kind], [name=standing]"
 					hx-sync="closest .addresses:replace">
 					<span class="summary__label"><span class="dashboard__key" th:if="${tally.key() != null}"
 						th:classappend="'dashboard__key--' + ${tally.key()}"></span><th:block th:text="${tally.label()}">Holding funds</th:block></span>
@@ -28,7 +31,7 @@
 			<div class="addresses__kinds" th:if="${view.mixed()}">
 				<button th:each="choice : ${view.kinds()}" class="filter" type="button" hx-post="/action/addresses"
 					th:hx-vals="${choice.vals()}" th:classappend="${choice.active()} ? 'filter--active'"
-					hx-include="[name=aq]" hx-sync="closest .addresses:replace"><th:block th:text="${choice.label()}">New</th:block><small class="addresses__count" th:text="${choice.count()}">10</small></button>
+					hx-include="[name=aq], [name=kind], [name=standing]" hx-sync="closest .addresses:replace"><th:block th:text="${choice.label()}">New</th:block><small class="addresses__count" th:text="${choice.count()}">10</small></button>
 			</div>
 			<th:block th:with="view=${view.body()}">
 				<div th:replace="~{fragments/addresses :: addresses-body}"></div>
@@ -42,11 +45,11 @@
 				<div class="addresses__pager" th:if="${view.pager().paged()}">
 					<button class="button addresses__previous" type="button" hx-post="/action/addresses-page"
 						th:hx-vals="${view.pager().previousVals()}" hx-target="#addresses-body" hx-swap="outerHTML"
-						th:disabled="${!view.pager().hasPrevious()}" hx-include="[name=aq]"
+						th:disabled="${!view.pager().hasPrevious()}" hx-include="[name=aq], [name=kind], [name=standing]"
 						hx-sync="closest .addresses:replace">‹ Previous</button>
 					<button class="button addresses__next" type="button" hx-post="/action/addresses-page"
 						th:hx-vals="${view.pager().nextVals()}" hx-target="#addresses-body" hx-swap="outerHTML"
-						th:disabled="${!view.pager().hasNext()}" hx-include="[name=aq]"
+						th:disabled="${!view.pager().hasNext()}" hx-include="[name=aq], [name=kind], [name=standing]"
 						hx-sync="closest .addresses:replace">Next ›</button>
 				</div>
 			</div>

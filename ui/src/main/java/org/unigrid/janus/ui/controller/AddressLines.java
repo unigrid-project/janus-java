@@ -67,7 +67,8 @@ final class AddressLines {
 	}
 
 	static AddressesView of(WalletFunds funds, Listing listing) {
-		return new AddressesView(listing.query(), standings(funds, listing), kinds(funds, listing),
+		return new AddressesView(listing.query(), listing.kind(), listing.standing(), standings(funds, listing),
+			kinds(funds, listing),
 			page(funds, listing), Amounts.count(funds.snapshot().tipHeight()), note(funds)
 		);
 	}

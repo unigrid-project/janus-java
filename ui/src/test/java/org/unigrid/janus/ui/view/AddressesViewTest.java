@@ -55,7 +55,8 @@ public class AddressesViewTest {
 	private static AddressesView view(final String query, final List<Tally> kinds, final List<Line> lines,
 		final Pager pager, final boolean filtered) {
 
-		return new AddressesView(query, STANDINGS, kinds, new AddressesBodyView(lines, pager, filtered),
+		return new AddressesView(query, AddressKind.ALL, AddressStanding.FUNDED,
+			STANDINGS, kinds, new AddressesBodyView(lines, pager, filtered),
 			"3,172,666", "This wallet has no new addresses."
 		);
 	}

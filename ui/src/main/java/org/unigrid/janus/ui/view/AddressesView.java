@@ -20,8 +20,8 @@ import java.util.List;
 import org.unigrid.oriel.server.action.View;
 
 /** Every address of the wallet, new and legacy, narrowed by kind, by how it stands and by what was typed. */
-public record AddressesView(String query, List<Tally> standings, List<Tally> kinds, AddressesBodyView body, String tip,
-	String note) implements View {
+public record AddressesView(String query, AddressKind kind, AddressStanding standing, List<Tally> standings,
+	List<Tally> kinds, AddressesBodyView body, String tip, String note) implements View {
 
 	/** One count of the addresses, which narrows the list to what it counts when pressed. */
 	public record Tally(String label, String count, String vals, boolean active, String key, boolean empty) {

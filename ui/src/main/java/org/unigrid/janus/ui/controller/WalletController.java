@@ -214,8 +214,8 @@ public class WalletController {
 	}
 
 	/*
-	 * A filter starts again at the first page, a page keeps the filter. Requests are answered side by side, so
-	 * the list drawn is the one this request asked for, whatever another has changed meanwhile.
+	 * A filter starts again at the first page, a page keeps the filter. Requests overlap and a later one stands in
+	 * for those still on their way, so each says all that the screen is narrowed to and draws the list for that.
 	 */
 	@Action("addresses-page")
 	public AddressesBodyView onAddressesPage(Form form) {
@@ -226,30 +226,33 @@ public class WalletController {
 
 	/* The dashboard leads to all of the addresses, so it asks for whatever narrowed them to be forgotten. */
 	private static AddressLines.Listing chosen(AddressLines.Listing current, Form form) {
-		AddressLines.Listing next = form.has("reset") ? AddressLines.Listing.EVERYTHING : typed(current, form);
-
-		if (form.has("kind")) {
-			next = next.withKind(AddressKind.valueOf(form.get("kind")));
-		}
-
-		if (form.has("standing")) {
-			next = next.withStanding(AddressStanding.valueOf(form.get("standing")));
-		}
-
-		return next;
+		return asked(form.has("reset") ? AddressLines.Listing.EVERYTHING : current, form);
 	}
 
 	private static AddressLines.Listing paged(AddressLines.Listing current, Form form) {
-		final AddressLines.Listing next = typed(current, form);
+		final AddressLines.Listing next = asked(current, form);
 
 		return form.has("page") ? next.withPage(Integer.parseInt(form.get("page"))) : next;
 	}
 
-	/* Every control sends what the filter box holds; only a change of it starts again at the first page. */
-	private static AddressLines.Listing typed(AddressLines.Listing current, Form form) {
-		final String sent = form.get("aq");
+	/* Only a change of what the list is narrowed to starts again at the first page. */
+	private static AddressLines.Listing asked(AddressLines.Listing current, Form form) {
+		final String typed = form.get("aq");
+		AddressLines.Listing next = current;
 
-		return sent == null || sent.strip().equals(current.query()) ? current : current.withQuery(sent.strip());
+		if (typed != null && !typed.strip().equals(next.query())) {
+			next = next.withQuery(typed.strip());
+		}
+
+		if (form.has("kind") && AddressKind.valueOf(form.get("kind")) != next.kind()) {
+			next = next.withKind(AddressKind.valueOf(form.get("kind")));
+		}
+
+		if (form.has("standing") && AddressStanding.valueOf(form.get("standing")) != next.standing()) {
+			next = next.withStanding(AddressStanding.valueOf(form.get("standing")));
+		}
+
+		return next;
 	}
 
 	@Action("activity-rows")

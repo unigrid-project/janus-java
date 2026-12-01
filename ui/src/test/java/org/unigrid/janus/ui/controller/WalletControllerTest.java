@@ -353,6 +353,20 @@ public class WalletControllerTest {
 		assertEquals(25, all.body().lines().size());
 	}
 
+	/* The press that chose a standing may be abandoned for a page, which then has to say what the screen shows. */
+	@Example
+	public void shouldListWhatAPageSaysTheScreenIsNarrowedTo() throws Exception {
+		chooseTheFixture();
+		stand.address(addresses.get(0), "60", entry("aa", 1, "60", EntryKind.RECEIVED));
+		settle(controller.onClickContinue());
+		addressesScreen("standing=FUNDED");
+
+		final AddressesBodyView shown = controller.onAddressesPage(Form.parse("standing=ALL&kind=ALL&page=2"));
+
+		assertEquals(2, shown.pager().number());
+		assertFalse(shown.filtered());
+	}
+
 	@Example
 	public void shouldTakeWhatIsTypedAlongWithAPageOrAFigure() throws Exception {
 		chooseTheFixture();
