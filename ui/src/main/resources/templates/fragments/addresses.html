@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en" xmlns:th="http://www.thymeleaf.org">
+	<body>
+		<div th:fragment="addresses" class="addresses">
+			<header class="addresses__head">
+				<div>
+					<span class="screen__label">Wallet</span>
+					<h2 class="screen__heading">Addresses</h2>
+				</div>
+				<label class="search">
+					<span aria-hidden="true">⌕</span>
+					<input type="search" name="aq" th:value="${view.query()}" placeholder="Filter by address"
+						autocomplete="off" spellcheck="false" hx-post="/action/addresses-page"
+						hx-trigger="input changed delay:300ms, search" hx-target="#addresses-body" hx-swap="outerHTML">
+				</label>
+			</header>
+			<div class="addresses__summaries">
+				<button th:each="tally : ${view.standings()}" class="summary" type="button" hx-post="/action/addresses"
+					th:hx-vals="${tally.vals()}" th:disabled="${tally.empty()}"
+					th:classappend="${tally.active()} ? 'summary--active'">
+					<span class="summary__label"><span class="dashboard__key" th:if="${tally.key() != null}"
+						th:classappend="'dashboard__key--' + ${tally.key()}"></span><th:block th:text="${tally.label()}">Holding funds</th:block></span>
+					<span class="summary__value" th:text="${tally.count()}">2</span>
+				</button>
+			</div>
+			<div class="addresses__kinds" th:if="${view.mixed()}">
+				<button th:each="choice : ${view.kinds()}" class="filter" type="button" hx-post="/action/addresses"
+					th:hx-vals="${choice.vals()}" th:classappend="${choice.active()} ? 'filter--active'"><th:block th:text="${choice.label()}">New</th:block><small class="addresses__count" th:text="${choice.count()}">10</small></button>
+			</div>
+			<th:block th:with="view=${view.body()}">
+				<div th:replace="~{fragments/addresses :: addresses-body}"></div>
+			</th:block>
+			<p class="addresses__foot"><th:block th:text="'Balances as of frozen block ' + ${view.tip()}">Balances as of frozen block 3,172,666</th:block> · <th:block th:text="${view.note()}">This wallet has no new addresses.</th:block></p>
+		</div>
+
+		<div th:fragment="addresses-body" id="addresses-body" class="ledger addresses__body">
+			<div class="addresses__bar" th:unless="${view.pager().none()}">
+				<span class="addresses__range" th:text="${view.pager().range()}">1–25 of 4,222</span>
+				<div class="addresses__pager" th:if="${view.pager().paged()}">
+					<button class="button addresses__previous" type="button" hx-post="/action/addresses-page"
+						th:hx-vals="${view.pager().previousVals()}" hx-target="#addresses-body" hx-swap="outerHTML"
+						th:disabled="${!view.pager().hasPrevious()}">‹ Previous</button>
+					<button class="button addresses__next" type="button" hx-post="/action/addresses-page"
+						th:hx-vals="${view.pager().nextVals()}" hx-target="#addresses-body" hx-swap="outerHTML"
+						th:disabled="${!view.pager().hasNext()}">Next ›</button>
+				</div>
+			</div>
+			<th:block th:each="line : ${view.lines()}">
+				<div class="ledger__month" th:if="${line.heading() != null}" th:text="${line.heading()}">New · from your recovery phrase</div>
+				<div class="addresses__row" th:classappend="'addresses__row--' + ${line.state()}">
+					<span class="addresses__dot" aria-hidden="true"></span>
+					<span class="addresses__what">
+						<span class="addresses__text" th:text="${line.address()}">0x9858EfFD232B4033E47d90003D41EC34EcaEda94</span>
+						<span class="addresses__caption"><span class="addresses__badge"
+							th:classappend="'addresses__badge--' + ${line.kind()}" th:text="${line.badge()}">New</span><th:block th:text="${line.caption()}">Awaiting mint</th:block></span>
+					</span>
+					<span class="addresses__balance" th:if="${line.balance() != null}"><th:block th:replace="~{fragments/amount :: amount(${line.balance()})}">1,000.00</th:block> <small class="addresses__unit">UGD</small></span>
+					<span class="addresses__balance addresses__balance--none" th:if="${line.balance() == null}" aria-hidden="true">—</span>
+					<span class="addresses__actions">
+						<button class="addresses__activity" type="button" hx-post="/action/activity"
+							th:hx-vals="${line.vals()}" th:if="${line.active()}">View activity →</button>
+					</span>
+				</div>
+			</th:block>
+			<p class="ledger__empty" th:if="${view.lines().isEmpty()}"
+				th:text="${view.filtered()} ? 'No address matches your filter.' : 'This wallet has no addresses.'">
+				This wallet has no addresses.</p>
+		</div>
+	</body>
+</html>
