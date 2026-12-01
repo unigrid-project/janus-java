@@ -99,6 +99,16 @@ public class DashboardViewTest {
 	}
 
 	@Example
+	public void shouldLeadTheAddressesCardToTheAddressesTab() {
+		final Document html = render(view(null));
+
+		assertEquals("/action/addresses",
+			html.selectFirst(".dashboard__addresses .dashboard__addresses-all").attr("hx-post")
+		);
+		assertEquals("view all →", html.selectFirst(".dashboard__addresses-all").text());
+	}
+
+	@Example
 	public void shouldOpenTheFundedAddressesFromTheirFigure() {
 		final Document html = render(view(null));
 		final Element stat = html.selectFirst(".stat[hx-post=/action/dashboard]");

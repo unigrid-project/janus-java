@@ -1129,6 +1129,7 @@ main:has(> .app) {
 }
 
 .dashboard__addresses {
+	position: relative;
 	display: flex;
 	flex-direction: column;
 	padding: 22px;
@@ -1257,13 +1258,21 @@ main:has(> .app) {
 	font-weight: 600;
 }
 
-.dashboard__all {
+.dashboard__all,
+.dashboard__addresses-all {
 	border: 0;
 	background: none;
 	font-family: var(--font-mono);
 	font-size: 11px;
 	color: var(--accent-2);
 	cursor: pointer;
+}
+
+/* Drawn out of the flow, so the card's first and last lines stay level with the balance card's. */
+.dashboard__addresses-all {
+	position: absolute;
+	top: 22px;
+	right: 22px;
 }
 
 /* It covers the window below the titlebar, which stays in reach to move or close the window. */

@@ -25,6 +25,7 @@
 				</div>
 				<div class="dashboard__addresses">
 					<span class="screen__label">Addresses</span>
+					<button class="dashboard__addresses-all" type="button" hx-post="/action/addresses">view all →</button>
 					<div class="dashboard__ring" th:style="'background:' + ${view.ring()}">
 						<span class="dashboard__ring-hole"><span class="dashboard__ring-count" th:text="${view.addresses()}">106</span></span>
 					</div>
