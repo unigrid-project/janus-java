@@ -1308,7 +1308,8 @@ main:has(> .app) {
 	font-weight: 600;
 }
 
-.funded__close {
+.funded__close,
+.addresses__copy {
 	display: grid;
 	place-items: center;
 	width: 30px;
@@ -1321,7 +1322,8 @@ main:has(> .app) {
 	cursor: pointer;
 }
 
-.funded__close:hover {
+.funded__close:hover,
+.addresses__copy:hover {
 	border-color: var(--border-strong);
 	color: var(--text);
 }
@@ -1363,7 +1365,8 @@ main:has(> .app) {
 	white-space: nowrap;
 }
 
-.funded__activity {
+.funded__activity,
+.addresses__activity {
 	flex: none;
 	padding: 5px 11px;
 	border: 1px solid var(--border);
@@ -1375,7 +1378,8 @@ main:has(> .app) {
 	cursor: pointer;
 }
 
-.funded__activity:hover {
+.funded__activity:hover,
+.addresses__activity:hover {
 	border-color: var(--border-strong);
 }
 
@@ -1419,7 +1423,8 @@ main:has(> .app) {
 	color: var(--text-muted);
 }
 
-.activity__head {
+.activity__head,
+.addresses__head {
 	display: flex;
 	justify-content: space-between;
 	align-items: flex-end;
@@ -1444,7 +1449,8 @@ main:has(> .app) {
 	color: var(--danger);
 }
 
-.activity__summaries {
+.activity__summaries,
+.addresses__summaries {
 	display: grid;
 	grid-template-columns: repeat(4, 1fr);
 	gap: 12px;
@@ -1596,12 +1602,14 @@ main:has(> .app) {
 	padding: 12px 24px;
 }
 
-.funded__pager .button {
+.funded__pager .button,
+.addresses__pager .button {
 	padding: 7px 14px;
 	font-size: 12px;
 }
 
-.funded__pager .button:disabled {
+.funded__pager .button:disabled,
+.addresses__pager .button:disabled {
 	opacity: 0.4;
 	cursor: default;
 }
@@ -1623,6 +1631,167 @@ main:has(> .app) {
 	font-family: var(--font-mono);
 	font-size: 12px;
 	cursor: pointer;
+}
+
+/* A figure of nought has nothing to narrow the list to. */
+.summary:disabled {
+	opacity: 0.5;
+	cursor: default;
+}
+
+.addresses__summaries .summary__label {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+}
+
+.addresses__kinds {
+	display: flex;
+	gap: 2px;
+	margin-top: 18px;
+}
+
+.addresses__count {
+	margin-left: 6px;
+	font-family: var(--font-mono);
+	font-size: 10.5px;
+	font-weight: 400;
+	color: var(--text-faint);
+}
+
+.addresses__body {
+	margin-top: 14px;
+}
+
+/* The height is that of the bar with its buttons, so the list does not jump when a filter leaves a single page. */
+.addresses__bar {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 12px;
+	min-height: 54px;
+	padding: 10px 20px;
+	border-bottom: 1px solid var(--border);
+}
+
+.addresses__range {
+	font-family: var(--font-mono);
+	font-size: 11px;
+	color: var(--text-faint);
+}
+
+.addresses__pager {
+	display: flex;
+	gap: 8px;
+}
+
+/* Every row has the same four columns, whatever it leaves empty, so the balances and the buttons stand in line
+   down the list. */
+.addresses__row {
+	display: grid;
+	grid-template-columns: 8px minmax(0, 1fr) 200px 158px;
+	align-items: center;
+	column-gap: 15px;
+	padding: 12px 20px;
+	border-bottom: 1px solid var(--border);
+}
+
+.addresses__row:hover {
+	background: var(--glass-strong);
+}
+
+/* The dots take the colours of the ring on the dashboard. */
+.addresses__dot {
+	width: 8px;
+	height: 8px;
+	border-radius: 50%;
+	background: var(--border-strong);
+}
+
+.addresses__row--funded .addresses__dot {
+	background: var(--up);
+	box-shadow: 0 0 8px var(--up);
+}
+
+/* Funds the chain has yet to mint are promised rather than held, so their dot is the outline of a funded one. */
+.addresses__row--awaiting .addresses__dot {
+	border: 2px solid var(--up);
+	background: transparent;
+}
+
+.addresses__row--history .addresses__dot {
+	background: var(--accent);
+}
+
+.addresses__what {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	min-width: 0;
+}
+
+/* An address is read to its last character, so a narrow window breaks it over two lines rather than cut it short. */
+.addresses__text {
+	font-family: var(--font-mono);
+	font-size: 13px;
+	overflow-wrap: anywhere;
+}
+
+.addresses__caption {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	font-family: var(--font-mono);
+	font-size: 11px;
+	color: var(--text-faint);
+}
+
+.addresses__badge {
+	padding: 1px 7px;
+	border: 1px solid var(--border);
+	border-radius: 20px;
+	font-size: 9.5px;
+	letter-spacing: 0.12em;
+	text-transform: uppercase;
+	color: var(--text-muted);
+}
+
+.addresses__badge--new {
+	border-color: var(--accent);
+	color: var(--accent);
+}
+
+.addresses__balance {
+	text-align: right;
+	font-family: var(--font-mono);
+	font-size: 14px;
+	font-weight: 700;
+	font-variant-numeric: tabular-nums;
+}
+
+.addresses__balance--none {
+	font-weight: 400;
+	color: var(--text-faint);
+}
+
+.addresses__unit {
+	font-size: 11px;
+	font-weight: 400;
+	color: var(--text-muted);
+}
+
+.addresses__actions {
+	display: flex;
+	align-items: center;
+	justify-content: flex-end;
+	gap: 8px;
+}
+
+.addresses__foot {
+	margin: 12px 0 0;
+	font-family: var(--font-mono);
+	font-size: 10.5px;
+	color: var(--text-faint);
 }
 
 @keyframes slide-in {
@@ -1658,7 +1827,8 @@ main:has(> .app) {
 	animation: rise 0.5s ease both 0.18s;
 }
 
-.app--entering .activity {
+.app--entering .activity,
+.app--entering .addresses {
 	animation: slide-in 0.45s cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 
