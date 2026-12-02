@@ -82,7 +82,13 @@ public final class BerkeleyFile {
 	private static final int OUT_OF_LINE_ITEM_SIZE = 12;
 	private static final int INTERNAL_ITEM_HEADER = 12;
 
-	public record Entry(byte[] key, byte[] value) {
+	/** One key of the database and its value, the value being empty where it was not asked for. */
+	public record Entry(byte[] key, byte[] value) implements Wipeable {
+		/** Zeroes the value, which may be a private key; the key of a record is never secret. */
+		@Override
+		public void wipe() {
+			Arrays.fill(value, (byte) 0);
+		}
 	}
 
 	private final Path path;
@@ -127,9 +133,16 @@ public final class BerkeleyFile {
 
 	/**
 	 * Every key of the main database, each with its value only where {@code valueWanted} asks for it and
-	 * an empty one elsewhere, so values such as private keys are never copied out of the file.
+	 * an empty one elsewhere, so values such as private keys are never copied out of the file. When the file turns out
+	 * to be damaged part way through, the values already copied are wiped before it is refused; once they are
+	 * returned, wiping them is the caller's.
 	 */
 	public static List<Entry> read(final Path path, final Predicate<byte[]> valueWanted) {
+		return read(path, valueWanted, new ArrayList<>());
+	}
+
+	/* The entries are gathered in the list given, so a test can see that those read before a refusal are wiped. */
+	static List<Entry> read(final Path path, final Predicate<byte[]> valueWanted, final List<Entry> entries) {
 		/* Windows will not delete or replace a file while it is mapped, and a mapping made without an arena is
 		   only let go of when its buffer is collected, which may be never. Everything read out of it is a copy,
 		   so closing the arena releases the mapping as soon as the reading is done. */
@@ -142,7 +155,9 @@ public final class BerkeleyFile {
 
 			final ByteBuffer file = channel.map(MapMode.READ_ONLY, 0, channel.size(), arena).asByteBuffer();
 
-			return new BerkeleyFile(path, file.order(ByteOrder.LITTLE_ENDIAN)).main(valueWanted);
+			final BerkeleyFile reader = new BerkeleyFile(path, file.order(ByteOrder.LITTLE_ENDIAN));
+
+			return reader.mainDatabase(valueWanted, entries);
 		} catch (IndexOutOfBoundsException | BufferUnderflowException e) {
 			/* A damaged file points past its own end sooner or later, and the buffer says so by throwing. */
 			throw refusal(path, "it is cut short", e);
@@ -151,11 +166,12 @@ public final class BerkeleyFile {
 		}
 	}
 
-	private List<Entry> main(final Predicate<byte[]> valueWanted) {
-		final Entry main = entries(root(0), key -> true).stream().filter(entry -> Arrays.equals(MAIN, entry.key()))
+	private List<Entry> mainDatabase(final Predicate<byte[]> valueWanted, final List<Entry> entries) {
+		final Entry main = entries(root(0), key -> true, new ArrayList<>()).stream()
+			.filter(entry -> Arrays.equals(MAIN, entry.key()))
 			.findFirst().orElseThrow(() -> refusal("it has no main database"));
 
-		return entries(root(ByteBuffer.wrap(main.value()).getInt()), valueWanted);
+		return entries(root(ByteBuffer.wrap(main.value()).getInt()), valueWanted, entries);
 	}
 
 	private int root(final int page) {
@@ -180,28 +196,32 @@ public final class BerkeleyFile {
 		return file.getInt(start + META_ROOT);
 	}
 
-	private List<Entry> entries(final int root, final Predicate<byte[]> valueWanted) {
-		final List<Entry> entries = new ArrayList<>();
+	private List<Entry> entries(final int root, final Predicate<byte[]> valueWanted, final List<Entry> entries) {
 		final Deque<Integer> pending = new ArrayDeque<>(List.of(root));
 
-		while (!pending.isEmpty()) {
-			final int page = pending.pop();
-			final int start = visit(page);
+		/* Whatever the file holds, a value read before it turns out damaged may be a private key. */
+		return Wipeable.orWipe(entries, () -> {
+			while (!pending.isEmpty()) {
+				final int page = pending.pop();
+				final int start = visit(page);
 
-			switch (file.get(start + PAGE_TYPE)) {
-				case INTERNAL -> items(page, start, this::internalExtent)
-					.forEach(item -> pending.push(file.getInt(item + ITEM_PAGE)));
-				case LEAF -> entries.addAll(pairs(page, start, valueWanted));
-				default -> throw refusal("page " + page + " is of a kind a wallet does not use");
+				switch (file.get(start + PAGE_TYPE)) {
+					case INTERNAL -> items(page, start, this::internalExtent)
+						.forEach(item -> pending.push(file.getInt(item + ITEM_PAGE)));
+					case LEAF -> pairs(page, start, valueWanted, entries);
+					default -> throw refusal("page " + page + " is of a kind a wallet does not use");
+				}
 			}
-		}
 
-		return entries;
+			return entries;
+		});
 	}
 
-	private List<Entry> pairs(final int page, final int start, final Predicate<byte[]> valueWanted) {
+	/* Adds to the entries as it goes, so that a value copied before a refusal on this page is wiped with the rest. */
+	private void pairs(final int page, final int start, final Predicate<byte[]> valueWanted,
+		final List<Entry> entries) {
+
 		final List<Integer> items = items(page, start, this::leafExtent);
-		final List<Entry> pairs = new ArrayList<>();
 
 		if (items.size() % 2 != 0) {
 			throw refusal("page " + page + " has a key without a value");
@@ -214,11 +234,9 @@ public final class BerkeleyFile {
 			if (!deleted(key) && !deleted(value)) {
 				final byte[] keyData = data(key);
 
-				pairs.add(new Entry(keyData, valueWanted.test(keyData) ? data(value) : new byte[0]));
+				entries.add(new Entry(keyData, valueWanted.test(keyData) ? data(value) : new byte[0]));
 			}
 		}
-
-		return pairs;
 	}
 
 	/* Items lie side by side between a page's index and its end. Holding a hostile file to that keeps it
