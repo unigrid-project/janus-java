@@ -75,6 +75,43 @@ public class LegacyKeyTest {
 	}
 
 	@Example
+	public void shouldReadTheDerAPlainWalletKeepsAKeyIn() {
+		final String twoInHex = HexFormat.of().formatHex(TWO);
+		final byte[] der = HexFormat.of().parseHex("3081250201010420" + twoInHex + "a08185");
+		final LegacyKey key = LegacyKey.fromDer(der, true);
+
+		assertArrayEquals(TWO, key.secret());
+		assertEquals("H78V5Mwegfjmemi2rMuVg93c8AwjirUdQH", key.address());
+	}
+
+	@Example
+	public void shouldPadAShortSecretOnTheLeftAsTheDaemonDoes() {
+		assertArrayEquals(TWO, LegacyKey.fromDer(HexFormat.of().parseHex("308106020101040102"), true).secret());
+	}
+
+	@Example
+	public void shouldRefuseWhatIsNotTheDerTheLegacyWalletWrites() {
+		for (final String der : new String[] {
+			"3006020101040102", "308106020102040102", "308106020101030102", "3081ff020101040102",
+			"30810602010104", "3081230201010421" + "01".repeat(33), "308106020101040100"
+		}) {
+			final byte[] bytes = HexFormat.of().parseHex(der);
+			assertThrows(IllegalArgumentException.class, () -> LegacyKey.fromDer(bytes, true), der);
+		}
+	}
+
+	@Example
+	public void shouldGiveThePublicKeyItsAddressIsMadeFrom() {
+		final LegacyKey compressed = LegacyKey.parse(COMPRESSED_TWO);
+		final LegacyKey uncompressed = LegacyKey.parse(UNCOMPRESSED_TWO);
+
+		assertEquals(33, compressed.publicKey().length);
+		assertEquals(65, uncompressed.publicKey().length);
+		assertEquals(compressed.address(), LegacyAddress.of(compressed.publicKey()));
+		assertEquals(uncompressed.address(), LegacyAddress.of(uncompressed.publicKey()));
+	}
+
+	@Example
 	public void shouldZeroTheSecretWhenWiped() {
 		final LegacyKey key = LegacyKey.parse(COMPRESSED_TWO);
 
@@ -85,5 +122,45 @@ public class LegacyKeyTest {
 	@Example
 	public void shouldNeverPrintTheSecret() {
 		assertEquals("LegacyKey[hidden]", LegacyKey.parse(COMPRESSED_TWO).toString());
+	}
+
+	@Example
+	public void shouldTakeEverySecretBetweenOneAndTheOrderOfTheCurveAndWipeTheRest() {
+		final byte[] order = HexFormat.of().parseHex(
+			"FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFEBAAEDCE6AF48A03BBFD25E8CD0364141"
+		);
+		final byte[] belowOrder = order.clone();
+
+		belowOrder[belowOrder.length - 1]--;
+
+		for (final byte[] allowed : new byte[][] {TWO.clone(), belowOrder}) {
+			assertArrayEquals(allowed, LegacyKey.of(allowed.clone(), true).secret());
+		}
+
+		final byte[] one = new byte[32];
+
+		one[31] = 1;
+
+		final byte[] above = HexFormat.of().parseHex("FF".repeat(32));
+
+		for (final byte[] refused : new byte[][] {new byte[32], one, order, above}) {
+			assertThrows(LegacyKey.OffTheCurve.class, () -> LegacyKey.of(refused, true));
+			assertArrayEquals(new byte[32], refused, "a refused secret is wiped");
+		}
+	}
+
+	/* The public key is worked out once, when the key is made, so the address is still known once the secret is
+	   wiped, and a copy handed out cannot change the key's own. */
+	@Example
+	public void shouldKeepThePublicKeyItWorkedOutWhenMade() {
+		final LegacyKey key = LegacyKey.parse(COMPRESSED_TWO);
+		final String address = key.address();
+		final byte[] publicKey = key.publicKey();
+
+		key.wipe();
+		key.publicKey()[0] ^= 1;
+
+		assertEquals(address, key.address());
+		assertArrayEquals(publicKey, key.publicKey());
 	}
 }

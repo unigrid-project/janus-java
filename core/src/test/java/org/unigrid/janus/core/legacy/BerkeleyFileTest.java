@@ -24,6 +24,7 @@ import java.nio.channels.FileChannel;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.function.Predicate;
@@ -127,6 +128,28 @@ public class BerkeleyFileTest {
 		final byte[] whole = Files.readAllBytes(fixture("wallet.dat"));
 
 		assertRefused(copy(Arrays.copyOf(whole, whole.length / 2)));
+	}
+
+	/* Cut at every page in turn, the file is refused somewhere along the way; whatever values were copied out before
+	   the cut was reached are wiped, as any of them could have been a private key. */
+	@Example
+	public void shouldWipeTheValuesReadBeforeTheFileTurnsOutDamaged() throws IOException {
+		final byte[] whole = Files.readAllBytes(fixture("wallet.dat"));
+		boolean someRead = false;
+
+		for (int length = 512; length < whole.length; length += 512) {
+			final Path cut = copy(Arrays.copyOf(whole, length));
+			final List<BerkeleyFile.Entry> read = new ArrayList<>();
+
+			assertThrows(IllegalArgumentException.class, () -> BerkeleyFile.read(cut, EVERY_VALUE, read));
+
+			for (final BerkeleyFile.Entry entry : read) {
+				assertArrayEquals(new byte[entry.value().length], entry.value(), "cut at " + length);
+				someRead |= entry.value().length > 0;
+			}
+		}
+
+		assertTrue(someRead, "some cut came after values had been read");
 	}
 
 	@Example
