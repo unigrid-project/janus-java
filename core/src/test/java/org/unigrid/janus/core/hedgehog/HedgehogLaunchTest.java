@@ -124,6 +124,9 @@ public class HedgehogLaunchTest {
 		assertEquals(Map.of("HOME", home.toString(), "JAVA_TOOL_OPTIONS", "-Duser.home=\"" + home + "\""),
 			HedgehogLaunch.homeEnvironment(home, "Mac OS X")
 		);
+		assertEquals(HedgehogLaunch.homeEnvironment(home, "Mac OS X"),
+			HedgehogLaunch.homeEnvironment(home, "Darwin")
+		);
 	}
 
 	@Example
@@ -133,6 +136,22 @@ public class HedgehogLaunchTest {
 		assertEquals(Map.of("LOCALAPPDATA", home.toString(), "APPDATA", home.toString(), "USERPROFILE",
 			home.toString(), "JAVA_TOOL_OPTIONS", "-Duser.home=\"" + home + "\""
 		), HedgehogLaunch.homeEnvironment(home, "Windows 11"));
+	}
+
+	/* Hedgehog names its data folder in lower case on Linux and after its author as well on Windows. */
+	@Example
+	public void shouldFindTheDataOfHedgehogWhereItKeepsItUnderTheHome() {
+		final Path home = Path.of(USER_HOME, "network", "one");
+
+		assertEquals(home.resolve("hedgehog"), HedgehogLaunch.dataFolder(home, "Linux"));
+		assertEquals(home.resolve("hedgehog"), HedgehogLaunch.dataFolder(home, "FreeBSD"));
+		assertEquals(home.resolve("Library").resolve("Application Support").resolve("Hedgehog"),
+			HedgehogLaunch.dataFolder(home, "Mac OS X")
+		);
+		assertEquals(HedgehogLaunch.dataFolder(home, "Mac OS X"), HedgehogLaunch.dataFolder(home, "Darwin"));
+		assertEquals(home.resolve("AppData").resolve("Roaming").resolve("Unigrid").resolve("Hedgehog"),
+			HedgehogLaunch.dataFolder(home, "Windows 11")
+		);
 	}
 
 	@Example

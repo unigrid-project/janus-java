@@ -108,20 +108,47 @@ public record HedgehogLaunch(int restPort, List<String> arguments, Map<String, S
 	 * is taken to follow HOME there, and the per-user folders on Windows, while Java is told its home outright.
 	 */
 	static Map<String, String> homeEnvironment(final Path home, final String osName) {
-		final String os = osName.toLowerCase(Locale.ROOT);
 		final String javaHome = "-Duser.home=\"" + home + "\"";
 
-		if (os.contains("win")) {
+		if (windows(osName)) {
 			return Map.of("LOCALAPPDATA", home.toString(), "APPDATA", home.toString(),
 				"USERPROFILE", home.toString(), JAVA_OPTIONS, javaHome
 			);
 		}
 
-		if (os.contains("mac") || os.contains("darwin")) {
+		if (mac(osName)) {
 			return Map.of("HOME", home.toString(), JAVA_OPTIONS, javaHome);
 		}
 
 		return Map.of("XDG_DATA_HOME", home.toString());
+	}
+
+	/**
+	 * The folder Hedgehog keeps its data in, the ledger among it, when it runs with the environment of this home: the
+	 * user data folder of the platform, in which Hedgehog names its own in lower case on Linux and after its author
+	 * as well on Windows.
+	 */
+	static Path dataFolder(final Path home, final String osName) {
+		if (windows(osName)) {
+			return home.resolve("AppData").resolve("Roaming").resolve("Unigrid").resolve("Hedgehog");
+		}
+
+		if (mac(osName)) {
+			return home.resolve("Library").resolve("Application Support").resolve("Hedgehog");
+		}
+
+		return home.resolve("hedgehog");
+	}
+
+	private static boolean mac(final String osName) {
+		final String os = osName.toLowerCase(Locale.ROOT);
+
+		return os.contains("mac") || os.contains("darwin");
+	}
+
+	/* Darwin, which holds "win" too, is macOS. */
+	private static boolean windows(final String osName) {
+		return !mac(osName) && osName.toLowerCase(Locale.ROOT).contains("win");
 	}
 
 	/**
