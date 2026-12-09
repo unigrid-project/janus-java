@@ -48,6 +48,7 @@
 	--accent: #fe7416;
 	--accent-2: #ff2f8e;
 	--danger: #ff6584;
+	--warn: #ffc93c;
 	--up: #3ee08f;
 
 	--gradient: linear-gradient(135deg, var(--accent), var(--accent-2));
@@ -70,6 +71,7 @@ html[data-theme="light"] {
 	--accent: #e05d00;
 	--accent-2: #d61f6b;
 	--danger: #e0445f;
+	--warn: #e0a800;
 	--up: #0f9c62;
 }
 
@@ -773,11 +775,17 @@ main:has(> .app) {
 	transform: scaleX(1);
 }
 
-.app__chip {
+.app__chips {
 	display: flex;
 	align-items: center;
 	gap: 8px;
 	margin-left: auto;
+}
+
+.app__chip {
+	display: flex;
+	align-items: center;
+	gap: 8px;
 	padding: 6px 13px;
 	border: 1px solid var(--border);
 	border-radius: 20px;
@@ -789,6 +797,7 @@ main:has(> .app) {
 }
 
 .app__dot {
+	flex-shrink: 0;
 	width: 7px;
 	height: 7px;
 	border-radius: 50%;
@@ -801,8 +810,32 @@ main:has(> .app) {
 	box-shadow: 0 0 9px var(--accent);
 }
 
-/* A narrow window has no room for the tabs at their full width beside the chip, which they would push off it. */
-@media (max-width: 1100px) {
+.app__chip--network {
+	flex-shrink: 0;
+	white-space: nowrap;
+}
+
+.app__chip--offline .app__dot {
+	background: var(--danger);
+	box-shadow: 0 0 9px var(--danger);
+}
+
+/* Without motion the dot stays red; with it, it flashes between red and yellow. */
+@media (prefers-reduced-motion: no-preference) {
+	.app__chip--offline .app__dot {
+		animation: offline-blink 1.2s steps(1) infinite;
+	}
+}
+
+@keyframes offline-blink {
+	50% {
+		background: var(--warn);
+		box-shadow: 0 0 9px var(--warn);
+	}
+}
+
+/* A narrow window has no room for the tabs at their full width beside the chips, which they would push off it. */
+@media (max-width: 1140px) {
 	.app__nav {
 		gap: 2px;
 		padding-inline: 18px;
@@ -826,6 +859,22 @@ main:has(> .app) {
 		padding-inline: 10px;
 		font-size: 9.5px;
 		letter-spacing: 0.03em;
+	}
+}
+
+/* Narrower than the window opens, the words of the network chip would squeeze the ledger chip onto more than
+   two lines, so it keeps only its dot. Its state is still read out, and given on hover. */
+@media (max-width: 1239px) {
+	.app__chip--network {
+		padding: 8px;
+	}
+
+	.app__chip--network .app__state {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		overflow: hidden;
+		clip-path: inset(50%);
 	}
 }
 

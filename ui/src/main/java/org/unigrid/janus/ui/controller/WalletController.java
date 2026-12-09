@@ -62,6 +62,7 @@ import org.unigrid.janus.ui.view.ExportNoteView;
 import org.unigrid.janus.ui.view.Filter;
 import org.unigrid.janus.ui.view.FundedBodyView;
 import org.unigrid.janus.ui.view.ImportView;
+import org.unigrid.janus.ui.view.NetworkView;
 import org.unigrid.janus.ui.view.PreparingView.Step.State;
 import org.unigrid.janus.ui.view.PreparingView.Step;
 import org.unigrid.janus.ui.view.PreparingView;
@@ -104,6 +105,7 @@ public class WalletController {
 	);
 	private volatile String shown = "";
 	private volatile WalletFunds drawn;
+	private volatile boolean connected;
 
 	@Inject
 	public WalletController(final ChosenWallet chosen, final WalletChoice choice, final HedgehogService hedgehog,
@@ -166,6 +168,16 @@ public class WalletController {
 		final WalletFunds funds = ledger.state().funds();
 
 		return new RefreshView(funds != null && funds != drawn);
+	}
+
+	/*
+	 * Asked for every so often by the top bar. Hedgehog is only asked once it is ready, and what it said is kept
+	 * for the window to show when it is drawn again in between.
+	 */
+	@Action("network-status")
+	public NetworkView onNetworkPoll() {
+		connected = hedgehog.state().phase() == HedgehogState.Phase.READY && hedgehog.client().connected();
+		return new NetworkView(connected);
 	}
 
 	@Action("wallet-retry")
@@ -326,6 +338,7 @@ public class WalletController {
 		}
 
 		LedgerState read = ledger.state();
+		final NetworkView network = new NetworkView(connected && service.phase() == HedgehogState.Phase.READY);
 
 		if (service.phase() == HedgehogState.Phase.READY && read.phase() == LedgerState.Phase.IDLE) {
 			read = ledger.load(backup);
@@ -342,7 +355,7 @@ public class WalletController {
 				case ADDRESSES -> AddressLines.of(funds, listing.get());
 			};
 
-			return new AppView(tab, chip(funds), false, arriving(screen), screen);
+			return new AppView(tab, chip(funds), network, false, arriving(screen), screen);
 		}
 
 		final String failure = service.phase() == HedgehogState.Phase.FAILED ? service.reason()
@@ -351,7 +364,7 @@ public class WalletController {
 			read.unreadable()
 		);
 
-		return new AppView(tab, PREPARING, failure == null, arriving(screen), screen);
+		return new AppView(tab, PREPARING, network, failure == null, arriving(screen), screen);
 	}
 
 	/* A screen drawn again where it already stood, by a poll or a filter, must not move in again. */

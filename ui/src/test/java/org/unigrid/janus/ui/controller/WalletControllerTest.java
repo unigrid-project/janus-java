@@ -586,6 +586,29 @@ public class WalletControllerTest {
 	}
 
 	@Example
+	public void shouldSayWhetherHedgehogReachesTheNetworkAndKeepItForTheWindow() throws Exception {
+		chooseTheFixture();
+		stand.peer(true);
+
+		assertFalse(settle(controller.onClickContinue()).network().connected());
+		assertTrue(controller.onNetworkPoll().connected());
+		assertTrue(controller.onPoll().network().connected());
+
+		stand.peer(false);
+
+		assertFalse(controller.onNetworkPoll().connected());
+		assertFalse(controller.onPoll().network().connected());
+	}
+
+	@Example
+	public void shouldSayTheNetworkIsNotReachedWithoutAskingWhileHedgehogIsNotReady() {
+		stand.peer(true);
+
+		assertFalse(controller.onNetworkPoll().connected());
+		assertTrue(stand.requests().stream().noneMatch(request -> "/node".equals(request.getPath())));
+	}
+
+	@Example
 	public void shouldBeFoundAndWiredByTheContainer() {
 		try (SeContainer container = SeContainerInitializer.newInstance().initialize()) {
 			final Actions actions = Actions.discovered(
@@ -594,7 +617,7 @@ public class WalletControllerTest {
 
 			for (final String action : List.of("open-wallet", "wallet-status", "wallet-retry", "choose-another",
 				"dashboard", "activity", "activity-rows", "activity-more", "export-csv", "addresses",
-				"addresses-page")) {
+				"addresses-page", "network-status")) {
 				assertTrue(actions.knows(action), action);
 			}
 		}

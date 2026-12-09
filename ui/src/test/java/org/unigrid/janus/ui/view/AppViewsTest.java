@@ -20,6 +20,7 @@ import java.util.List;
 import net.jqwik.api.Example;
 import org.jsoup.Jsoup;
 import org.jsoup.nodes.Document;
+import org.jsoup.nodes.Element;
 import org.unigrid.janus.ui.view.AppView.Tab;
 import org.unigrid.janus.ui.view.PreparingView.Step;
 import org.unigrid.janus.ui.view.PreparingView.Step.State;
@@ -33,6 +34,7 @@ public class AppViewsTest {
 		new Step("Downloading the legacy ledger (~314 MB)", State.PENDING),
 		new Step("Reading wallet history", State.PENDING)
 	);
+	private static final NetworkView OFFLINE = new NetworkView(false);
 
 	private final Templates templates = new Templates(false);
 
@@ -42,14 +44,14 @@ public class AppViewsTest {
 
 	@Example
 	public void shouldPollWhilePreparingAndHoldTheTabsBack() {
-		final Document html = render(new AppView(Tab.DASHBOARD, "PREPARING", true, false,
+		final Document html = render(new AppView(Tab.DASHBOARD, "PREPARING", OFFLINE, true, false,
 			new PreparingView(STARTING, null, false)
 		));
 
 		assertEquals("/action/wallet-status", html.selectFirst("#app").attr("hx-post"));
 		assertEquals("every 2s", html.selectFirst("#app").attr("hx-trigger"));
 		assertTrue(html.selectFirst("[hx-post=/action/dashboard]").hasAttr("disabled"));
-		assertEquals("PREPARING", html.selectFirst(".app__chip").text());
+		assertEquals("PREPARING", html.selectFirst(".app__chip--ledger").text());
 		assertEquals(List.of("active", "pending", "pending"), html.select(".preparing__step").stream()
 			.map(step -> step.className().replace("preparing__step preparing__step--", "")).toList()
 		);
@@ -58,7 +60,7 @@ public class AppViewsTest {
 
 	@Example
 	public void shouldShowHowFarADownloadHasGotOnlyWhileItIsUnderWay() {
-		final Document html = render(new AppView(Tab.DASHBOARD, "PREPARING", true, false,
+		final Document html = render(new AppView(Tab.DASHBOARD, "PREPARING", OFFLINE, true, false,
 			new PreparingView(List.of(new Step("Downloading Hedgehog (~90 MB)", State.ACTIVE, 42),
 				new Step("Starting Hedgehog", State.PENDING),
 				new Step("Downloading the legacy ledger (~314 MB)", State.DONE, 100)
@@ -70,7 +72,7 @@ public class AppViewsTest {
 
 	@Example
 	public void shouldShowNoPercentageWhenTheSizeOfADownloadIsUnknown() {
-		final Document html = render(new AppView(Tab.DASHBOARD, "PREPARING", true, false,
+		final Document html = render(new AppView(Tab.DASHBOARD, "PREPARING", OFFLINE, true, false,
 			new PreparingView(List.of(new Step("Downloading Hedgehog (~90 MB)", State.ACTIVE)), null, false)
 		));
 
@@ -79,7 +81,7 @@ public class AppViewsTest {
 
 	@Example
 	public void shouldStopPollingOnceThereIsSomethingToShow() {
-		final Document html = render(new AppView(Tab.ACTIVITY, "LEDGER FROZEN", false, false,
+		final Document html = render(new AppView(Tab.ACTIVITY, "LEDGER FROZEN", OFFLINE, false, false,
 			new PreparingView(STARTING, "Hedgehog is not installed on this computer", false)
 		));
 
@@ -92,10 +94,10 @@ public class AppViewsTest {
 
 	@Example
 	public void shouldOpenTheAddressesTabAndHoldItBackWhilePreparing() {
-		final Document active = render(new AppView(Tab.ADDRESSES, "LEDGER FROZEN", false, false,
+		final Document active = render(new AppView(Tab.ADDRESSES, "LEDGER FROZEN", OFFLINE, false, false,
 			new PreparingView(STARTING, null, false)
 		));
-		final Document preparing = render(new AppView(Tab.ADDRESSES, "PREPARING", true, false,
+		final Document preparing = render(new AppView(Tab.ADDRESSES, "PREPARING", OFFLINE, true, false,
 			new PreparingView(STARTING, null, false)
 		));
 
@@ -106,10 +108,10 @@ public class AppViewsTest {
 
 	@Example
 	public void shouldOfferARetryAndAnotherWalletOnlyWhenTheWalletWasTheProblem() {
-		final Document retryOnly = render(new AppView(Tab.DASHBOARD, "PREPARING", false, false,
+		final Document retryOnly = render(new AppView(Tab.DASHBOARD, "PREPARING", OFFLINE, false, false,
 			new PreparingView(STARTING, "Hedgehog stopped answering", false)
 		));
-		final Document both = render(new AppView(Tab.DASHBOARD, "PREPARING", false, false,
+		final Document both = render(new AppView(Tab.DASHBOARD, "PREPARING", OFFLINE, false, false,
 			new PreparingView(STARTING, "wallet.dat is not a wallet.dat Janus can read", true)
 		));
 
@@ -121,7 +123,7 @@ public class AppViewsTest {
 
 	@Example
 	public void shouldShowTheLaterTabsWithoutLettingThemBeUsed() {
-		final Document html = render(new AppView(Tab.DASHBOARD, "LEDGER FROZEN", false, false,
+		final Document html = render(new AppView(Tab.DASHBOARD, "LEDGER FROZEN", OFFLINE, false, false,
 			new PreparingView(STARTING, null, false)
 		));
 
@@ -131,14 +133,44 @@ public class AppViewsTest {
 		assertTrue(html.select(".app__tab[aria-disabled=true][hx-post]").isEmpty());
 	}
 
+	@Example
+	public void shouldSayInTheTopBarWhetherTheNetworkIsReached() {
+		final PreparingView panel = new PreparingView(STARTING, null, false);
+		final Element online = render(new AppView(Tab.DASHBOARD, "LEDGER FROZEN", new NetworkView(true), false,
+			false, panel
+		)).selectFirst(".app__chips > .app__chip--network");
+		final Element offline = render(new AppView(Tab.DASHBOARD, "LEDGER FROZEN", OFFLINE, false, false, panel))
+			.selectFirst(".app__chips > .app__chip--network");
+
+		assertEquals("Connected", online.text());
+		assertEquals("Connected", online.attr("title"));
+		assertFalse(online.hasClass("app__chip--offline"));
+		assertEquals("Disconnected", offline.text());
+		assertEquals("Disconnected", offline.attr("title"));
+		assertTrue(offline.hasClass("app__chip--offline"));
+		assertEquals("status", offline.attr("role"));
+	}
+
+	/* The chip asks for itself alone, never for the window it sits in, which would otherwise be its target. */
+	@Example
+	public void shouldAskForTheNetworkAgainEveryTenSecondsInPlace() {
+		final Element chip = Jsoup.parseBodyFragment(templates.render(new NetworkView(false))).body().child(0);
+
+		assertTrue(chip.hasClass("app__chip--network"));
+		assertEquals("/action/network-status", chip.attr("hx-post"));
+		assertEquals("every 10s", chip.attr("hx-trigger"));
+		assertEquals("this", chip.attr("hx-target"));
+		assertEquals("outerHTML", chip.attr("hx-swap"));
+	}
+
 	/* The window is redrawn whole on every poll and every filter, and only a new screen should move in. */
 	@Example
 	public void shouldMoveInOnlyWhenEntering() {
 		final PreparingView panel = new PreparingView(STARTING, null, false);
 
-		assertTrue(render(new AppView(Tab.DASHBOARD, "PREPARING", true, true, panel)).selectFirst("#app")
+		assertTrue(render(new AppView(Tab.DASHBOARD, "PREPARING", OFFLINE, true, true, panel)).selectFirst("#app")
 			.hasClass("app--entering"));
-		assertFalse(render(new AppView(Tab.DASHBOARD, "PREPARING", true, false, panel)).selectFirst("#app")
+		assertFalse(render(new AppView(Tab.DASHBOARD, "PREPARING", OFFLINE, true, false, panel)).selectFirst("#app")
 			.hasClass("app--entering"));
 	}
 }

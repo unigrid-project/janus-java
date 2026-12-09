@@ -24,9 +24,15 @@
 					title="Coming in a later release">Proxy</button>
 				<button class="app__tab" type="button" disabled aria-disabled="true"
 					title="Coming in a later release">Settings</button>
-				<span class="app__chip" th:classappend="${view.preparing()} ? 'app__chip--preparing'">
-					<span class="app__dot" aria-hidden="true"></span><span th:text="${view.chip()}">LEDGER FROZEN</span>
-				</span>
+				<div class="app__chips">
+					<th:block th:with="view=${view.network()}">
+						<span th:replace="~{fragments/network :: network}"></span>
+					</th:block>
+					<span class="app__chip app__chip--ledger"
+						th:classappend="${view.preparing()} ? 'app__chip--preparing'">
+						<span class="app__dot" aria-hidden="true"></span><span th:text="${view.chip()}">LEDGER FROZEN</span>
+					</span>
+				</div>
 			</nav>
 			<div class="app__screen" id="screen">
 				<th:block th:with="view=${view.screen()}">

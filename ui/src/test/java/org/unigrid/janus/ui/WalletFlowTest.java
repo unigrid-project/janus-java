@@ -46,6 +46,8 @@ public class WalletFlowTest {
 	private static final String FUNDED = ".stat[hx-post=/action/dashboard]";
 	private static final String REFRESH = ".refresh";
 	private static final String REFRESHED = ".refresh [hx-post=/action/wallet-status]";
+	private static final String LEDGER = ".app__chip--ledger";
+	private static final String NETWORK = ".app__chip--network";
 
 	private ControlCenterRig rig;
 
@@ -73,10 +75,23 @@ public class WalletFlowTest {
 
 		final Screen screen = continueWithTheWalletLeftBehind();
 
-		assertEquals("PREPARING", screen.find(".app__chip").text());
+		assertEquals("PREPARING", screen.find(LEDGER).text());
 		assertEquals("480.00", settle(screen).find(".dashboard__total").text());
-		assertEquals("LEDGER FROZEN · BLOCK 3,172,666 · SIGNED", screen.find(".app__chip").text());
+		assertEquals("LEDGER FROZEN · BLOCK 3,172,666 · SIGNED", screen.find(LEDGER).text());
 		assertEquals("480.00", settle(Screen.open(rig)).find(".dashboard__total").text());
+	}
+
+	@Example
+	public void shouldRedrawOnlyTheNetworkChipWhenItAsksAgain() throws Exception {
+		final Screen screen = settle(continueWithTheWalletLeftBehind());
+
+		assertEquals("Disconnected", screen.find(NETWORK).text());
+
+		rig.hedgehog().peer(true);
+		screen.trigger(NETWORK, Map.of());
+
+		assertEquals("Connected", screen.find(NETWORK).text());
+		assertEquals("LEDGER FROZEN · BLOCK 3,172,666 · SIGNED", screen.find(LEDGER).text());
 	}
 
 	@Example
@@ -333,7 +348,7 @@ public class WalletFlowTest {
 		}
 
 		assertTrue(sent.containsAll(Set.of("/action/dashboard", "/action/activity", "/action/activity-rows",
-			"/action/export-csv", "/action/wallet-refresh")), sent::toString
+			"/action/export-csv", "/action/wallet-refresh", "/action/network-status")), sent::toString
 		);
 		assertFalse(sent.isEmpty());
 	}

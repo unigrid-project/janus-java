@@ -137,6 +137,14 @@ public final class HedgehogStand implements AutoCloseable {
 		return this;
 	}
 
+	/** Lists a single peer, saying whether it is connected the way a newer Hedgehog does. */
+	public HedgehogStand peer(final boolean connected) {
+		stub.answer("/node", 200, "[{\"address\":\"seed.unigrid.org:52886\",\"nsPing\":1250000,\"connected\":"
+			+ connected + "}]"
+		);
+		return this;
+	}
+
 	/** Stops answering as Hedgehog, the way one that died would. */
 	public HedgehogStand gone() {
 		stub.answer("/version", 404, "");
