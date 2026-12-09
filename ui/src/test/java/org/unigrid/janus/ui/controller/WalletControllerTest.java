@@ -52,6 +52,7 @@ import org.unigrid.janus.ui.view.DashboardView.Holding;
 import org.unigrid.janus.ui.view.DashboardView;
 import org.unigrid.janus.ui.view.ExportNoteView;
 import org.unigrid.janus.ui.view.ImportView;
+import org.unigrid.janus.ui.view.NetworkView.Reach;
 import org.unigrid.janus.ui.view.PreparingView;
 import org.unigrid.janus.ui.view.RowView;
 import org.unigrid.janus.ui.view.RowsView;
@@ -590,22 +591,46 @@ public class WalletControllerTest {
 		chooseTheFixture();
 		stand.peer(true);
 
-		assertFalse(settle(controller.onClickContinue()).network().connected());
-		assertTrue(controller.onNetworkPoll().connected());
-		assertTrue(controller.onPoll().network().connected());
+		assertEquals(Reach.UNKNOWN, settle(controller.onClickContinue()).network().reach());
+		assertEquals(Reach.CONNECTED, controller.onNetworkPoll().reach());
+		assertEquals(Reach.CONNECTED, controller.onPoll().network().reach());
 
 		stand.peer(false);
 
-		assertFalse(controller.onNetworkPoll().connected());
-		assertFalse(controller.onPoll().network().connected());
+		assertEquals(Reach.DISCONNECTED, controller.onNetworkPoll().reach());
+		assertEquals(Reach.DISCONNECTED, controller.onPoll().network().reach());
+	}
+
+	/* The chip drawn with the window asks at once; the one sent back as the answer waits its ten seconds. */
+	@Example
+	public void shouldAskAtOnceOnlyFromTheChipDrawnWithTheWindow() throws Exception {
+		chooseTheFixture();
+
+		assertTrue(settle(controller.onClickContinue()).network().inWindow());
+		assertFalse(controller.onNetworkPoll().inWindow());
 	}
 
 	@Example
-	public void shouldSayTheNetworkIsNotReachedWithoutAskingWhileHedgehogIsNotReady() {
+	public void shouldLeaveTheNetworkUnknownWithoutAskingWhileHedgehogIsNotReady() {
 		stand.peer(true);
 
-		assertFalse(controller.onNetworkPoll().connected());
+		assertEquals(Reach.UNKNOWN, controller.onNetworkPoll().reach());
 		assertTrue(stand.requests().stream().noneMatch(request -> "/node".equals(request.getPath())));
+	}
+
+	@Example
+	public void shouldForgetWhatHedgehogSaidOfTheNetworkOnceItIsNoLongerReady() throws Exception {
+		chooseTheFixture();
+		stand.peer(true);
+		settle(controller.onClickContinue());
+
+		assertEquals(Reach.CONNECTED, controller.onNetworkPoll().reach());
+
+		stand.gone();
+
+		assertEquals(Reach.UNKNOWN, controller.onClickRetry().network().reach());
+		assertEquals(Reach.UNKNOWN, settle(controller.onPoll()).network().reach());
+		assertEquals(Reach.UNKNOWN, controller.onNetworkPoll().reach());
 	}
 
 	@Example

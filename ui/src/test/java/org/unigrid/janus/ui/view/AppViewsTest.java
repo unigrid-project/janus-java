@@ -22,6 +22,7 @@ import org.jsoup.Jsoup;
 import org.jsoup.nodes.Document;
 import org.jsoup.nodes.Element;
 import org.unigrid.janus.ui.view.AppView.Tab;
+import org.unigrid.janus.ui.view.NetworkView.Reach;
 import org.unigrid.janus.ui.view.PreparingView.Step;
 import org.unigrid.janus.ui.view.PreparingView.Step.State;
 import org.unigrid.oriel.server.template.Templates;
@@ -34,7 +35,7 @@ public class AppViewsTest {
 		new Step("Downloading the legacy ledger (~314 MB)", State.PENDING),
 		new Step("Reading wallet history", State.PENDING)
 	);
-	private static final NetworkView OFFLINE = new NetworkView(false);
+	private static final NetworkView OFFLINE = new NetworkView(Reach.DISCONNECTED, true);
 
 	private final Templates templates = new Templates(false);
 
@@ -136,8 +137,8 @@ public class AppViewsTest {
 	@Example
 	public void shouldSayInTheTopBarWhetherTheNetworkIsReached() {
 		final PreparingView panel = new PreparingView(STARTING, null, false);
-		final Element online = render(new AppView(Tab.DASHBOARD, "LEDGER FROZEN", new NetworkView(true), false,
-			false, panel
+		final Element online = render(new AppView(Tab.DASHBOARD, "LEDGER FROZEN",
+			new NetworkView(Reach.CONNECTED, true), false, false, panel
 		)).selectFirst(".app__chips > .app__chip--network");
 		final Element offline = render(new AppView(Tab.DASHBOARD, "LEDGER FROZEN", OFFLINE, false, false, panel))
 			.selectFirst(".app__chips > .app__chip--network");
@@ -145,22 +146,54 @@ public class AppViewsTest {
 		assertEquals("Connected", online.text());
 		assertEquals("Connected", online.attr("title"));
 		assertFalse(online.hasClass("app__chip--offline"));
+		assertFalse(online.hasAttr("hidden"));
 		assertEquals("Disconnected", offline.text());
 		assertEquals("Disconnected", offline.attr("title"));
 		assertTrue(offline.hasClass("app__chip--offline"));
+		assertFalse(offline.hasAttr("hidden"));
 		assertEquals("status", offline.attr("role"));
 	}
 
-	/* The chip asks for itself alone, never for the window it sits in, which would otherwise be its target. */
+	/* Before a ready Hedgehog has said, the chip says nothing at all, not even that the network is not reached. */
+	@Example
+	public void shouldShowNothingOfTheNetworkUntilItIsKnown() {
+		final Element chip = render(new AppView(Tab.DASHBOARD, "PREPARING", new NetworkView(Reach.UNKNOWN, true),
+			true, false, new PreparingView(STARTING, null, false)
+		)).selectFirst(".app__chips > .app__chip--network");
+
+		assertTrue(chip.hasAttr("hidden"));
+		assertEquals("", chip.text());
+		assertFalse(chip.hasAttr("title"));
+		assertFalse(chip.hasClass("app__chip--offline"));
+		assertTrue(chip.select(".app__dot").isEmpty());
+	}
+
+	/*
+	 * The chip asks for itself alone, never for the window it sits in, which would otherwise be its target. Drawn
+	 * with the window it asks at once, since the window is drawn again more often than every ten seconds; drawn
+	 * as its own answer it must not, or it would ask again the moment it is in place, and so on without end.
+	 */
 	@Example
 	public void shouldAskForTheNetworkAgainEveryTenSecondsInPlace() {
-		final Element chip = Jsoup.parseBodyFragment(templates.render(new NetworkView(false))).body().child(0);
+		for (final Reach reach : Reach.values()) {
+			final Element alone = chip(new NetworkView(reach, false));
+			final Element drawn = chip(new NetworkView(reach, true));
 
-		assertTrue(chip.hasClass("app__chip--network"));
-		assertEquals("/action/network-status", chip.attr("hx-post"));
-		assertEquals("every 10s", chip.attr("hx-trigger"));
-		assertEquals("this", chip.attr("hx-target"));
-		assertEquals("outerHTML", chip.attr("hx-swap"));
+			for (final Element chip : List.of(alone, drawn)) {
+				assertTrue(chip.hasClass("app__chip--network"), reach::name);
+				assertEquals("/action/network-status", chip.attr("hx-post"), reach::name);
+				assertEquals("this", chip.attr("hx-target"), reach::name);
+				assertEquals("outerHTML", chip.attr("hx-swap"), reach::name);
+				assertEquals(reach == Reach.UNKNOWN, chip.hasAttr("hidden"), reach::name);
+			}
+
+			assertEquals("every 10s", alone.attr("hx-trigger"), reach::name);
+			assertEquals("load, every 10s", drawn.attr("hx-trigger"), reach::name);
+		}
+	}
+
+	private Element chip(final NetworkView view) {
+		return Jsoup.parseBodyFragment(templates.render(view)).body().child(0);
 	}
 
 	/* The window is redrawn whole on every poll and every filter, and only a new screen should move in. */

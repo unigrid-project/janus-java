@@ -2,11 +2,12 @@
 <html lang="en" xmlns:th="http://www.thymeleaf.org">
 	<body>
 		<span th:fragment="network" class="app__chip app__chip--network" role="status"
-			th:classappend="${!view.connected()} ? 'app__chip--offline'"
-			th:title="${view.connected()} ? 'Connected' : 'Disconnected'"
-			hx-post="/action/network-status" hx-trigger="every 10s" hx-target="this" hx-swap="outerHTML">
-			<span class="app__dot" aria-hidden="true"></span><span class="app__state"
-				th:text="${view.connected()} ? 'Connected' : 'Disconnected'">Connected</span>
+			th:classappend="${view.known() and !view.connected()} ? 'app__chip--offline'"
+			th:hidden="${!view.known()}"
+			th:title="${view.known()} ? (${view.connected()} ? 'Connected' : 'Disconnected') : null"
+			hx-post="/action/network-status" th:attr="hx-trigger=${view.trigger()}" hx-target="this" hx-swap="outerHTML">
+			<th:block th:if="${view.known()}"><span class="app__dot" aria-hidden="true"></span><span class="app__state"
+				th:text="${view.connected()} ? 'Connected' : 'Disconnected'">Connected</span></th:block>
 		</span>
 	</body>
 </html>

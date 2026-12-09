@@ -18,8 +18,35 @@ package org.unigrid.janus.ui.view;
 
 import org.unigrid.oriel.server.action.View;
 
-/** Whether Hedgehog reaches the network, shown in the top bar, which asks for it again every ten seconds. */
-public record NetworkView(boolean connected) implements View {
+/**
+ * Whether Hedgehog reaches the network, shown in the top bar, which asks for it again every ten seconds. Until
+ * a ready Hedgehog has said, nothing is shown, though the hidden chip keeps asking so that it can appear. The
+ * window is drawn again too often for ten seconds to pass in between, so the chip drawn with it also asks as
+ * soon as it is in place; the chip that answers its question must not, or it would ask without end.
+ */
+public record NetworkView(Reach reach, boolean inWindow) implements View {
+	public enum Reach {
+		UNKNOWN,
+		CONNECTED,
+		DISCONNECTED;
+
+		public static Reach of(final boolean connected) {
+			return connected ? CONNECTED : DISCONNECTED;
+		}
+	}
+
+	public boolean known() {
+		return reach != Reach.UNKNOWN;
+	}
+
+	public boolean connected() {
+		return reach == Reach.CONNECTED;
+	}
+
+	public String trigger() {
+		return inWindow ? "load, every 10s" : "every 10s";
+	}
+
 	@Override
 	public String template() {
 		return "fragments/network :: network";

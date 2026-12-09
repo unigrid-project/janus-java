@@ -85,7 +85,15 @@ public class WalletFlowTest {
 	public void shouldRedrawOnlyTheNetworkChipWhenItAsksAgain() throws Exception {
 		final Screen screen = settle(continueWithTheWalletLeftBehind());
 
+		assertTrue(screen.find(NETWORK).hasAttr("hidden"));
+		assertEquals("load, every 10s", screen.find(NETWORK).attr("hx-trigger"));
+
+		/* The chip asks as soon as the window puts it in place, which htmx plays out and this screen does not. */
+		screen.trigger(NETWORK, Map.of());
+
+		assertFalse(screen.find(NETWORK).hasAttr("hidden"));
 		assertEquals("Disconnected", screen.find(NETWORK).text());
+		assertEquals("every 10s", screen.find(NETWORK).attr("hx-trigger"));
 
 		rig.hedgehog().peer(true);
 		screen.trigger(NETWORK, Map.of());

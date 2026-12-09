@@ -62,6 +62,7 @@ import org.unigrid.janus.ui.view.ExportNoteView;
 import org.unigrid.janus.ui.view.Filter;
 import org.unigrid.janus.ui.view.FundedBodyView;
 import org.unigrid.janus.ui.view.ImportView;
+import org.unigrid.janus.ui.view.NetworkView.Reach;
 import org.unigrid.janus.ui.view.NetworkView;
 import org.unigrid.janus.ui.view.PreparingView.Step.State;
 import org.unigrid.janus.ui.view.PreparingView.Step;
@@ -105,7 +106,7 @@ public class WalletController {
 	);
 	private volatile String shown = "";
 	private volatile WalletFunds drawn;
-	private volatile boolean connected;
+	private volatile Reach reach = Reach.UNKNOWN;
 
 	@Inject
 	public WalletController(final ChosenWallet chosen, final WalletChoice choice, final HedgehogService hedgehog,
@@ -172,12 +173,13 @@ public class WalletController {
 
 	/*
 	 * Asked for every so often by the top bar. Hedgehog is only asked once it is ready, and what it said is kept
-	 * for the window to show when it is drawn again in between.
+	 * for the window to show when it is drawn again in between. Until then the network is not known.
 	 */
 	@Action("network-status")
 	public NetworkView onNetworkPoll() {
-		connected = hedgehog.state().phase() == HedgehogState.Phase.READY && hedgehog.client().connected();
-		return new NetworkView(connected);
+		reach = hedgehog.state().phase() == HedgehogState.Phase.READY ? Reach.of(hedgehog.client().connected())
+			: Reach.UNKNOWN;
+		return new NetworkView(reach, false);
 	}
 
 	@Action("wallet-retry")
@@ -337,8 +339,13 @@ public class WalletController {
 			service = hedgehog.prepare();
 		}
 
+		/* What a Hedgehog said before it stopped being ready says nothing of the one that is ready next. */
+		if (service.phase() != HedgehogState.Phase.READY) {
+			reach = Reach.UNKNOWN;
+		}
+
 		LedgerState read = ledger.state();
-		final NetworkView network = new NetworkView(connected && service.phase() == HedgehogState.Phase.READY);
+		final NetworkView network = new NetworkView(reach, true);
 
 		if (service.phase() == HedgehogState.Phase.READY && read.phase() == LedgerState.Phase.IDLE) {
 			read = ledger.load(backup);

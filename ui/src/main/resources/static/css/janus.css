@@ -815,6 +815,11 @@ main:has(> .app) {
 	white-space: nowrap;
 }
 
+/* Until the network is known the chip is not shown, though it stays in place to keep asking. */
+.app__chip--network[hidden] {
+	display: none;
+}
+
 .app__chip--offline .app__dot {
 	background: var(--danger);
 	box-shadow: 0 0 9px var(--danger);
