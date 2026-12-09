@@ -136,6 +136,7 @@ public class HedgehogService {
 			if (client.version().isEmpty()) {
 				started = kept(launch(location.find().orElseGet(this::install)));
 				awaitAnswer(started);
+				settings.nodes().forEach(this::addNode);
 			}
 
 			state = HedgehogState.ready(signed(ledger()));
@@ -214,6 +215,15 @@ public class HedgehogService {
 
 		command.addAll(settings.arguments());
 		return command;
+	}
+
+	/* A node Hedgehog does not take leaves it with fewer peers, not without the ledger, so getting ready goes on. */
+	private void addNode(final String node) {
+		try {
+			client.addNode(node);
+		} catch (RuntimeException e) {
+			log.warn("Hedgehog did not take the node {}", node, e);
+		}
 	}
 
 	private void awaitAnswer(final Process process) {

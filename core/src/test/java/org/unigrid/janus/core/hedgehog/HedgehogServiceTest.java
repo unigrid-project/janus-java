@@ -613,4 +613,24 @@ public class HedgehogServiceTest {
 		assertEquals(Phase.READY, settle(service).phase(), service.state().reason());
 	}
 
+	@Example
+	public void shouldTellHedgehogOfTheNodesOnceItAnswers() throws IOException {
+		Files.writeString(home.resolve(FakeHedgehog.LEDGER), "SIGNED");
+		launching(settings(List.of(), Map.of(), List.of("127.0.0.1:47111", "127.0.0.1:47112"))).prepare();
+
+		assertEquals(Phase.READY, settle(service).phase(), service.state().reason());
+		assertEquals(List.of("127.0.0.1:47111", "127.0.0.1:47112"),
+			Files.readAllLines(home.resolve(FakeHedgehog.NODES))
+		);
+	}
+
+	@Example
+	public void shouldGetHedgehogReadyEvenWhenItTakesNoNode() throws IOException {
+		Files.writeString(home.resolve(FakeHedgehog.LEDGER), "SIGNED");
+		Files.createFile(home.resolve(FakeHedgehog.NODE_REFUSED));
+		launching(settings(List.of(), Map.of(), List.of("127.0.0.1:47111"))).prepare();
+
+		assertEquals(Phase.READY, settle(service).phase(), service.state().reason());
+		assertFalse(Files.exists(home.resolve(FakeHedgehog.NODES)));
+	}
 }

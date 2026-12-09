@@ -37,7 +37,8 @@ import java.util.concurrent.CountDownLatch;
  * to do: a ledger appears when the test writes one, and while the test keeps a downloading file the daemon
  * says it is downloading, with the progress the file holds. With a silent file it stays alive and answers
  * nothing, with a tls file it serves over TLS, and the arguments it was started with are kept in a file of
- * their own, as is its environment but for its token.
+ * their own, as is its environment but for its token. The nodes it is given are kept one to a line, unless a
+ * node-refused file makes it turn every node away.
  */
 public final class FakeHedgehog {
 	static final String LEDGER = "ledger";
@@ -49,6 +50,8 @@ public final class FakeHedgehog {
 	static final String SILENT = "silent";
 	static final String ARGUMENTS = "arguments";
 	static final String ENVIRONMENT = "environment";
+	static final String NODES = "nodes";
+	static final String NODE_REFUSED = "node-refused";
 	static final String TLS = "tls";
 	private static final boolean WINDOWS = System.getProperty("os.name").toLowerCase(Locale.ROOT).contains("win");
 
@@ -188,6 +191,19 @@ public final class FakeHedgehog {
 			} finally {
 				System.exit(0);
 			}
+		}));
+		server.createContext("/node", withToken(exchange -> {
+			final String node = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+
+			if (Files.exists(home.resolve(NODE_REFUSED))) {
+				answer(exchange, 500, "");
+				return;
+			}
+
+			Files.writeString(home.resolve(NODES), node + "\n", StandardOpenOption.CREATE,
+				StandardOpenOption.APPEND
+			);
+			answer(exchange, 201, "");
 		}));
 		server.createContext("/bootstrap", withToken(exchange -> {
 			final Path ledger = home.resolve(LEDGER);

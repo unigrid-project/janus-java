@@ -235,6 +235,7 @@ public class HedgehogServiceIT {
 		System.setProperty(HedgehogLaunch.NETWORK_KEYS, "ab,cd");
 		System.setProperty(HedgehogLaunch.ARGUMENTS, "--no-seeds");
 		System.setProperty(HedgehogLaunch.HOME, data.toString());
+		System.setProperty(HedgehogLaunch.NODES, "127.0.0.1:47111");
 		System.setProperty(HedgehogLaunch.LOG, home.resolve("network.log").toString());
 		System.setProperty(HedgehogLaunch.START_TIMEOUT, "20");
 
@@ -247,6 +248,7 @@ public class HedgehogServiceIT {
 		assertEquals("daemon --restport=" + port + " --network-keys=ab,cd --no-seeds",
 			Files.readString(home.resolve(FakeHedgehog.ARGUMENTS))
 		);
+		assertEquals(List.of("127.0.0.1:47111"), Files.readAllLines(home.resolve(FakeHedgehog.NODES)));
 		assertTrue(Files.exists(home.resolve("network.log")), "it logs where it is told to");
 
 		final List<String> environment = Files.readAllLines(home.resolve(FakeHedgehog.ENVIRONMENT));
