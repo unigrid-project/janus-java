@@ -92,7 +92,7 @@ public class HedgehogClient implements AutoCloseable {
 	/**
 	 * The part of a node in Hedgehog's peer list Janus reads: where it is, as host and port. A newer Hedgehog
 	 * says whether the node is connected; an older one only gives the nanoseconds its last ping took, kept even
-	 * after the node drops, and none at all before the first ping.
+	 * after the node drops, and 0 before the first ping.
 	 */
 	public record Peer(String address, Boolean connected, long nsPing) {
 	}
