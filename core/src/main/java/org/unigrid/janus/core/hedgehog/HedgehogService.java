@@ -28,6 +28,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -39,9 +40,6 @@ import org.unigrid.janus.core.hedgehog.HedgehogState.Phase;
 @Slf4j
 @ApplicationScoped
 public class HedgehogService {
-	public static final String NETWORK_KEYS = "janus.hedgehog.network-keys";
-
-	private static final Duration START_TIMEOUT = Duration.ofSeconds(30);
 	private static final Duration STALL_TIMEOUT = Duration.ofMinutes(5);
 	private static final Duration POLL = Duration.ofMillis(200);
 	private static final Duration STOP_TIMEOUT = Duration.ofSeconds(5);
@@ -50,7 +48,7 @@ public class HedgehogService {
 	private final HedgehogLocation location;
 	private final HedgehogInstaller installer;
 	private final HedgehogClient client;
-	private final URI base;
+	private final HedgehogLaunch settings;
 	private final Path logFile;
 	private final Duration startTimeout;
 	private final Duration stallTimeout;
@@ -65,9 +63,13 @@ public class HedgehogService {
 
 	@Inject
 	public HedgehogService(final HedgehogLocation location, final HedgehogInstaller installer) {
-		this(location, installer, new HedgehogClient(), HedgehogClient.LOCAL,
-			Path.of(System.getProperty("user.home"), ".janus", "hedgehog.log"), START_TIMEOUT
-		);
+		this(location, installer, HedgehogLaunch.fromProperties(System.getProperties()));
+	}
+
+	HedgehogService(final HedgehogLocation location, final HedgehogInstaller installer,
+		final HedgehogLaunch settings) {
+
+		this(location, installer, new HedgehogClient(settings.base()), settings, STALL_TIMEOUT);
 	}
 
 	HedgehogService(final HedgehogLocation location, final HedgehogInstaller installer, final HedgehogClient client,
@@ -76,15 +78,24 @@ public class HedgehogService {
 		this(location, installer, client, base, logFile, startTimeout, STALL_TIMEOUT);
 	}
 
+	/* With a client of its own, Hedgehog is started at the port of the base and given nothing beyond the standard. */
 	HedgehogService(final HedgehogLocation location, final HedgehogInstaller installer, final HedgehogClient client,
 		final URI base, final Path logFile, final Duration startTimeout, final Duration stallTimeout) {
+
+		this(location, installer, client, new HedgehogLaunch(base.getPort(), List.of(), Map.of(), List.of(), logFile,
+			startTimeout
+		), stallTimeout);
+	}
+
+	private HedgehogService(final HedgehogLocation location, final HedgehogInstaller installer,
+		final HedgehogClient client, final HedgehogLaunch settings, final Duration stallTimeout) {
 
 		this.location = location;
 		this.installer = installer;
 		this.client = client;
-		this.base = base;
-		this.logFile = logFile;
-		this.startTimeout = startTimeout;
+		this.settings = settings;
+		this.logFile = settings.logFile();
+		this.startTimeout = settings.startTimeout();
 		this.stallTimeout = stallTimeout;
 	}
 
@@ -175,12 +186,14 @@ public class HedgehogService {
 		return executable;
 	}
 
-	/* The token goes in the environment, as the arguments of a process can be read by every user of the computer. */
+	/*
+	 * The token goes in the environment, as the arguments of a process can be read by every user of the computer.
+	 * It goes in after the settings, so that none of them can take its place.
+	 */
 	private Process launch(final Path executable) {
-		final ProcessBuilder daemon = new ProcessBuilder(command(executable, base.getPort(),
-			System.getProperty(NETWORK_KEYS)
-		));
+		final ProcessBuilder daemon = new ProcessBuilder(command(executable, settings));
 
+		settings.addTo(daemon.environment());
 		daemon.environment().put(TOKEN_VARIABLE, client.token());
 
 		try {
@@ -193,14 +206,13 @@ public class HedgehogService {
 	}
 
 	/* Hedgehog trusts only the foundation's keys for the ledger unless it is told otherwise, which the installer
-	   tests do to show the installed wallet a ledger of their own. */
-	static List<String> command(final Path executable, final int port, final String networkKeys) {
-		final List<String> command = new ArrayList<>(List.of(executable.toString(), "daemon", "--restport=" + port));
+	   tests do through the settings to show the installed wallet a ledger of their own. */
+	static List<String> command(final Path executable, final HedgehogLaunch settings) {
+		final List<String> command = new ArrayList<>(List.of(executable.toString(), "daemon",
+			"--restport=" + settings.restPort()
+		));
 
-		if (networkKeys != null) {
-			command.add("--network-keys=" + networkKeys);
-		}
-
+		command.addAll(settings.arguments());
 		return command;
 	}
 

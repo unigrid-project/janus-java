@@ -25,7 +25,9 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Properties;
 import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
@@ -192,14 +194,36 @@ public class HedgehogServiceTest {
 	private HedgehogService launching(final HedgehogLocation location, final HedgehogInstaller installer,
 		final Duration timeout) throws IOException {
 
-		try (ServerSocket socket = new ServerSocket(0)) {
-			launchedAt = URI.create("http://127.0.0.1:" + socket.getLocalPort());
-		}
-
+		launchedAt = URI.create("http://127.0.0.1:" + freePort());
 		service = new HedgehogService(location, installer, new HedgehogClient(launchedAt, Duration.ofSeconds(2)),
 			launchedAt, home.resolve("hedgehog.log"), timeout
 		);
 		return service;
+	}
+
+	static int freePort() throws IOException {
+		try (ServerSocket socket = new ServerSocket(0)) {
+			return socket.getLocalPort();
+		}
+	}
+
+	/* Started the way Janus starts it, over TLS at the port of the settings rather than with a client of the test. */
+	private HedgehogService launching(final HedgehogLaunch launch) throws IOException {
+		final Path script = FakeHedgehog.install(home);
+
+		Files.createFile(home.resolve(FakeHedgehog.TLS));
+		service = new HedgehogService(new HedgehogLocation(script.toString(), null, "", "Linux",
+			Releases.unpinned(home)), new HedgehogInstaller(Releases.unpinned(home)), launch
+		);
+		return service;
+	}
+
+	private HedgehogLaunch settings(final List<String> arguments, final Map<String, String> environment,
+		final List<String> nodes) throws IOException {
+
+		return new HedgehogLaunch(freePort(), arguments, environment, nodes, home.resolve("hedgehog.log"),
+			Duration.ofSeconds(20)
+		);
 	}
 
 	private List<String> starts() throws IOException {
@@ -529,14 +553,64 @@ public class HedgehogServiceTest {
 	@Example
 	public void shouldStartHedgehogTrustingItsOwnKeys() {
 		assertEquals(List.of("hedgehog", "daemon", "--restport=52884"),
-			HedgehogService.command(Path.of("hedgehog"), 52884, null)
+			HedgehogService.command(Path.of("hedgehog"), HedgehogLaunch.standard())
 		);
+	}
+
+	private Properties properties(final String... pairs) {
+		final Properties properties = new Properties();
+
+		properties.setProperty("user.home", home.toString());
+
+		for (int i = 0; i < pairs.length; i += 2) {
+			properties.setProperty(pairs[i], pairs[i + 1]);
+		}
+
+		return properties;
 	}
 
 	@Example
 	public void shouldPassOnTheNetworkKeysItWasGiven() {
 		assertEquals(List.of("hedgehog", "daemon", "--restport=52884", "--network-keys=ab,cd"),
-			HedgehogService.command(Path.of("hedgehog"), 52884, "ab,cd")
+			HedgehogService.command(Path.of("hedgehog"), HedgehogLaunch.fromProperties(
+				properties(HedgehogLaunch.NETWORK_KEYS, "ab,cd")
+			))
 		);
 	}
+
+	@Example
+	public void shouldGiveHedgehogTheArgumentsItIsSetToAfterTheStandardOnes() {
+		assertEquals(List.of("hedgehog", "daemon", "--restport=47200", "--network-keys=ab,cd", "--nethost=127.0.0.1",
+			"--no-seeds"
+		), HedgehogService.command(Path.of("hedgehog"), HedgehogLaunch.fromProperties(properties(
+			HedgehogLaunch.REST_PORT, "47200", HedgehogLaunch.NETWORK_KEYS, "ab,cd",
+			HedgehogLaunch.ARGUMENTS, "--nethost=127.0.0.1,--no-seeds"
+		))));
+	}
+
+	@Example
+	public void shouldStartHedgehogWithTheArgumentsAndEnvironmentItIsGiven() throws IOException {
+		final HedgehogLaunch launch = settings(List.of("--nethost=127.0.0.1", "--no-seeds"),
+			Map.of("HEDGEHOG_SETTING", "kept"), List.of()
+		);
+
+		Files.writeString(home.resolve(FakeHedgehog.LEDGER), "SIGNED");
+		launching(launch).prepare();
+
+		assertEquals(Phase.READY, settle(service).phase(), service.state().reason());
+		assertEquals("daemon --restport=" + launch.restPort() + " --nethost=127.0.0.1 --no-seeds",
+			Files.readString(home.resolve(FakeHedgehog.ARGUMENTS))
+		);
+		assertTrue(Files.readAllLines(home.resolve(FakeHedgehog.ENVIRONMENT)).contains("HEDGEHOG_SETTING=kept"));
+	}
+
+	/* Only the client of the service knows the token, so a Hedgehog started with another would never answer it. */
+	@Example
+	public void shouldKeepItsOwnTokenWhateverTheSettingsHold() throws IOException {
+		Files.writeString(home.resolve(FakeHedgehog.LEDGER), "SIGNED");
+		launching(settings(List.of(), Map.of("HEDGEHOG_REST_TOKEN", "guessed"), List.of())).prepare();
+
+		assertEquals(Phase.READY, settle(service).phase(), service.state().reason());
+	}
+
 }

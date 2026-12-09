@@ -37,7 +37,7 @@ import java.util.concurrent.CountDownLatch;
  * to do: a ledger appears when the test writes one, and while the test keeps a downloading file the daemon
  * says it is downloading, with the progress the file holds. With a silent file it stays alive and answers
  * nothing, with a tls file it serves over TLS, and the arguments it was started with are kept in a file of
- * their own.
+ * their own, as is its environment but for its token.
  */
 public final class FakeHedgehog {
 	static final String LEDGER = "ledger";
@@ -48,6 +48,7 @@ public final class FakeHedgehog {
 	static final String STOP_REFUSED = "stop-refused";
 	static final String SILENT = "silent";
 	static final String ARGUMENTS = "arguments";
+	static final String ENVIRONMENT = "environment";
 	static final String TLS = "tls";
 	private static final boolean WINDOWS = System.getProperty("os.name").toLowerCase(Locale.ROOT).contains("win");
 
@@ -78,6 +79,10 @@ public final class FakeHedgehog {
 		final Path home = Path.of(System.getenv("FAKE_HEDGEHOG_HOME"));
 
 		Files.writeString(home.resolve(ARGUMENTS), String.join(" ", args));
+		Files.write(home.resolve(ENVIRONMENT), System.getenv().entrySet().stream()
+			.filter(variable -> !TOKEN_VARIABLE.equals(variable.getKey()))
+			.map(variable -> variable.getKey() + "=" + variable.getValue()).toList()
+		);
 		daemon(home, Integer.parseInt(args[1].substring(PORT.length())));
 	}
 

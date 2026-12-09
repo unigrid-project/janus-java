@@ -42,6 +42,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.unigrid.janus.core.hedgehog.HedgehogServiceTest.await;
+import static org.unigrid.janus.core.hedgehog.HedgehogServiceTest.freePort;
 import static org.unigrid.janus.core.hedgehog.HedgehogServiceTest.gone;
 import static org.unigrid.janus.core.hedgehog.HedgehogServiceTest.settle;
 
@@ -51,6 +52,10 @@ public class HedgehogServiceIT {
 	private static final String HOME = "user.home";
 	private static final String SIGNED = "SIGNED";
 	private static final Duration SHORT = Duration.ofSeconds(2);
+	private static final List<String> SETTINGS = List.of(HedgehogLaunch.REST_PORT, HedgehogLaunch.ARGUMENTS,
+		HedgehogLaunch.NETWORK_KEYS, HedgehogLaunch.HOME, HedgehogLaunch.NODES, HedgehogLaunch.LOG,
+		HedgehogLaunch.START_TIMEOUT
+	);
 
 	private Path home;
 	private StubHedgehog running;
@@ -68,7 +73,7 @@ public class HedgehogServiceIT {
 	public void cleanUp() throws IOException {
 		System.setProperty(HOME, realHome);
 		System.clearProperty(HedgehogLocation.PROPERTY);
-		System.clearProperty(HedgehogService.NETWORK_KEYS);
+		SETTINGS.forEach(System::clearProperty);
 
 		if (service != null) {
 			service.stop();
@@ -219,13 +224,37 @@ public class HedgehogServiceIT {
 	}
 
 	@Example
-	public void shouldPassTheNetworkKeysOnToTheHedgehogItStarts() throws IOException {
+	public void shouldStartHedgehogWithTheSettingsItsPropertiesGive() throws IOException {
+		final int port = freePort();
+		final Path data = home.resolve("data");
+		final Path script = FakeHedgehog.install(home);
+
 		Files.writeString(home.resolve(FakeHedgehog.LEDGER), SIGNED);
-		System.setProperty(HedgehogService.NETWORK_KEYS, "ab,cd");
-		launching(Duration.ofSeconds(20)).prepare();
+		Files.createFile(home.resolve(FakeHedgehog.TLS));
+		System.setProperty(HedgehogLaunch.REST_PORT, Integer.toString(port));
+		System.setProperty(HedgehogLaunch.NETWORK_KEYS, "ab,cd");
+		System.setProperty(HedgehogLaunch.ARGUMENTS, "--no-seeds");
+		System.setProperty(HedgehogLaunch.HOME, data.toString());
+		System.setProperty(HedgehogLaunch.LOG, home.resolve("network.log").toString());
+		System.setProperty(HedgehogLaunch.START_TIMEOUT, "20");
+
+		service = new HedgehogService(new HedgehogLocation(script.toString(), null, "", "Linux",
+			Releases.unpinned(home)), new HedgehogInstaller(Releases.unpinned(home))
+		);
+		service.prepare();
 
 		assertEquals(Phase.READY, settle(service).phase(), service.state().reason());
-		assertTrue(Files.readString(home.resolve(FakeHedgehog.ARGUMENTS)).endsWith("--network-keys=ab,cd"));
+		assertEquals("daemon --restport=" + port + " --network-keys=ab,cd --no-seeds",
+			Files.readString(home.resolve(FakeHedgehog.ARGUMENTS))
+		);
+		assertTrue(Files.exists(home.resolve("network.log")), "it logs where it is told to");
+
+		final List<String> environment = Files.readAllLines(home.resolve(FakeHedgehog.ENVIRONMENT));
+
+		HedgehogLaunch.homeEnvironment(data, System.getProperty("os.name")).forEach((name, value) -> assertTrue(
+			environment.stream().anyMatch(seen -> seen.startsWith(name + "=") && seen.endsWith(value)),
+			name + " should end with " + value
+		));
 	}
 
 	@Example

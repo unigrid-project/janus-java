@@ -42,7 +42,7 @@ import java.util.concurrent.TimeoutException;
 import java.util.function.Function;
 import java.util.stream.Stream;
 import javax.imageio.ImageIO;
-import org.unigrid.janus.core.hedgehog.HedgehogService;
+import org.unigrid.janus.core.hedgehog.HedgehogLaunch;
 import org.unigrid.oriel.window.BrowserWindow;
 
 /**
@@ -85,7 +85,7 @@ final class RunningJanus implements AutoCloseable {
 			.redirectOutput(ProcessBuilder.Redirect.appendTo(log.toFile()));
 
 		builder.environment().put("JAVA_TOOL_OPTIONS", "-D" + BrowserWindow.DEBUGGING_PORT + "=" + PORT + " -D"
-			+ HedgehogService.NETWORK_KEYS + "=" + networkKeys);
+			+ HedgehogLaunch.NETWORK_KEYS + "=" + networkKeys);
 
 		final Process process = builder.start();
 		final Path threads = log.resolveSibling(log.getFileName() + ".threads");
