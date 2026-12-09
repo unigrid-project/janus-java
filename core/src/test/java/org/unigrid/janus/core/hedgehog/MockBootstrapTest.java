@@ -14,7 +14,7 @@
     If not, see <http://www.gnu.org/licenses/> and <https://github.com/unigrid-project/janus-java>.
  */
 
-package org.unigrid.janus.desktop;
+package org.unigrid.janus.core.hedgehog;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -96,7 +96,7 @@ public class MockBootstrapTest {
 	private String address() throws IOException {
 		final Path wallet = folder.resolve("wallet.dat");
 
-		try (InputStream in = getClass().getResourceAsStream("wallet.dat")) {
+		try (InputStream in = getClass().getResourceAsStream("/org/unigrid/janus/core/legacy/plain-wallet.dat")) {
 			Files.copy(in, wallet);
 		}
 

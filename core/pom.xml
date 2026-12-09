@@ -125,7 +125,8 @@
 				<artifactId>jacoco-maven-plugin</artifactId>
 			</plugin>
 			<plugin>
-				<!-- The Hedgehog stand and the fixture wallets are shared with the modules that build on this one. -->
+				<!-- The Hedgehog stand, the mocked ledger and the fixture wallets are shared with the modules that
+				     build on this one. -->
 				<groupId>org.apache.maven.plugins</groupId>
 				<artifactId>maven-jar-plugin</artifactId>
 				<executions>

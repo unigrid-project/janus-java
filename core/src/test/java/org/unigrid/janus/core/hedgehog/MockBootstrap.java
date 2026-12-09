@@ -14,7 +14,7 @@
     If not, see <http://www.gnu.org/licenses/> and <https://github.com/unigrid-project/janus-java>.
  */
 
-package org.unigrid.janus.desktop;
+package org.unigrid.janus.core.hedgehog;
 
 import java.io.IOException;
 import java.math.BigInteger;
@@ -35,16 +35,16 @@ import java.util.List;
 
 /**
  * A legacy chain bootstrap in Hedgehog's format, holding one address with the history a test chooses and signed
- * with a key the test makes, so the installed wallet can be shown a ledger whose numbers are known. The layout
+ * with a key the test makes, so a wallet can be shown a ledger whose numbers are known. The layout
  * follows Hedgehog's SnapshotWriter: header, address table, block times, entries, transaction ids, signature.
  */
-final class MockBootstrap {
-	enum Kind { RECEIVED, SENT, MINED, STAKED }
+public final class MockBootstrap {
+	public enum Kind { RECEIVED, SENT, MINED, STAKED }
 
-	record Entry(long satoshis, int height, Kind kind) {
+	public record Entry(long satoshis, int height, Kind kind) {
 	}
 
-	static final List<Entry> HISTORY = List.of(new Entry(102_000_000_000L, 1, Kind.RECEIVED),
+	public static final List<Entry> HISTORY = List.of(new Entry(102_000_000_000L, 1, Kind.RECEIVED),
 		new Entry(-54_000_000_000L, 9, Kind.SENT)
 	);
 
@@ -83,7 +83,7 @@ final class MockBootstrap {
 	}
 
 	/* Hedgehog splits a public key's hex down the middle into X and Y, so both have to print all 131 digits. */
-	static KeyPair keys() throws GeneralSecurityException {
+	public static KeyPair keys() throws GeneralSecurityException {
 		final KeyPairGenerator generator = KeyPairGenerator.getInstance("EC");
 
 		generator.initialize(new ECGenParameterSpec("secp521r1"));
@@ -99,13 +99,13 @@ final class MockBootstrap {
 		}
 	}
 
-	static String publicKey(final KeyPair keys) {
+	public static String publicKey(final KeyPair keys) {
 		final ECPoint point = ((ECPublicKey) keys.getPublic()).getW();
 
 		return point.getAffineX().toString(HEX) + point.getAffineY().toString(HEX);
 	}
 
-	static void write(final Path file, final String address, final List<Entry> entries, final KeyPair keys)
+	public static void write(final Path file, final String address, final List<Entry> entries, final KeyPair keys)
 		throws IOException, GeneralSecurityException {
 
 		final int tip = entries.stream().mapToInt(Entry::height).max().orElse(0);

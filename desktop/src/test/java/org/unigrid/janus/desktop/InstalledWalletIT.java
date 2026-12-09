@@ -42,6 +42,7 @@ import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.api.extension.TestExecutionExceptionHandler;
 import org.junit.jupiter.api.io.TempDir;
 import org.unigrid.janus.core.DataDirectory;
+import org.unigrid.janus.core.hedgehog.MockBootstrap;
 import org.unigrid.janus.core.legacy.LegacyWallet;
 import static com.microsoft.playwright.assertions.PlaywrightAssertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertEquals;
