@@ -28,6 +28,7 @@ import java.util.Set;
 import net.jqwik.api.Example;
 import net.jqwik.api.lifecycle.AfterTry;
 import net.jqwik.api.lifecycle.BeforeTry;
+import org.unigrid.janus.core.hedgehog.HedgehogClient.Peer;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
@@ -42,6 +43,11 @@ public class HedgehogClientTest {
 		"addressCount":28431,"entryCount":16799121,"transactionCount":9123456,
 		"totalUnspent":15900032.04557988,"zerocoinMinted":67961,"built":"2026-09-14T10:15:30Z",
 		"signature":"SIGNED"}""";
+
+	/* A node as Hedgehog 0.0.9 lists it, which says nothing of whether it is connected. */
+	private static final String NODE = """
+		{"address":"127.0.0.1:47111","details":{"protocols":null,"version":0},"nsPing":2551150,"me":false,\
+		"uri":"/127.0.0.1:47111"}""";
 
 	private StubHedgehog hedgehog;
 	private HedgehogClient client;
@@ -245,6 +251,80 @@ public class HedgehogClientTest {
 	@Example
 	public void shouldGiveNoStatusFromAHedgehogThatDoesNotSayIt() {
 		assertEquals(Optional.empty(), client.status());
+	}
+
+	@Example
+	public void shouldListNoPeersWhileHedgehogKnowsNone() {
+		hedgehog.answer("/node", 204, "");
+
+		assertEquals(Optional.of(List.of()), client.peers());
+	}
+
+	@Example
+	public void shouldReadAPeerTheWayHedgehogListsIt() {
+		hedgehog.answer("/node", 200, "[" + NODE + "]");
+
+		assertEquals(Optional.of(List.of(new Peer("127.0.0.1:47111", null, 2551150))), client.peers());
+	}
+
+	@Example
+	public void shouldReadWhetherAPeerIsConnectedWhereHedgehogSays() {
+		hedgehog.answer("/node", 200, """
+			[{"address":"127.0.0.1:47111","nsPing":0,"connected":false},
+			{"address":"127.0.0.1:47112","nsPing":1250000,"connected":true}]""");
+
+		assertEquals(Optional.of(List.of(new Peer("127.0.0.1:47111", false, 0),
+			new Peer("127.0.0.1:47112", true, 1250000)
+		)), client.peers());
+	}
+
+	@Example
+	public void shouldListNoPeersFromAnEmptyList() {
+		hedgehog.answer("/node", 200, "[]");
+
+		assertEquals(Optional.of(List.of()), client.peers());
+	}
+
+	@Example
+	public void shouldListNoPeersWhenHedgehogListsNothing() {
+		hedgehog.answer("/node", 200, "null");
+
+		assertEquals(Optional.of(List.of()), client.peers());
+	}
+
+	@Example
+	public void shouldListNoPeerThatIsNothing() {
+		hedgehog.answer("/node", 200, "[null]");
+
+		assertEquals(Optional.of(List.of()), client.peers());
+	}
+
+	@Example
+	public void shouldStillListAPeerBesideOneThatIsNothing() {
+		hedgehog.answer("/node", 200, "[null," + NODE + "]");
+
+		assertEquals(Optional.of(List.of(new Peer("127.0.0.1:47111", null, 2551150))), client.peers());
+	}
+
+	@Example
+	public void shouldGiveNoPeerListWhenHedgehogFails() {
+		hedgehog.answer("/node", 500, "");
+
+		assertEquals(Optional.empty(), client.peers());
+	}
+
+	@Example
+	public void shouldGiveNoPeerListWhenHedgehogAnswersSomethingUnreadable() {
+		hedgehog.answer("/node", 200, "[{\"address\":");
+
+		assertEquals(Optional.empty(), client.peers());
+	}
+
+	@Example
+	public void shouldGiveNoPeerListWhenNothingListens() throws IOException {
+		try (HedgehogClient nowhere = new HedgehogClient(nothingListening(), Duration.ofSeconds(2))) {
+			assertEquals(Optional.empty(), nowhere.peers());
+		}
 	}
 
 	@Example

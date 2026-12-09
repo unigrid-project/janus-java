@@ -90,10 +90,11 @@ public class HedgehogClient implements AutoCloseable {
 	}
 
 	/**
-	 * The part of a node in Hedgehog's peer list Janus reads. A newer Hedgehog says whether the node is
-	 * connected; an older one only gives the nanoseconds its last ping took, kept even after the node drops.
+	 * The part of a node in Hedgehog's peer list Janus reads: where it is, as host and port. A newer Hedgehog
+	 * says whether the node is connected; an older one only gives the nanoseconds its last ping took, kept even
+	 * after the node drops, and none at all before the first ping.
 	 */
-	public record Peer(Boolean connected, long nsPing) {
+	public record Peer(String address, Boolean connected, long nsPing) {
 	}
 
 	private final String token = newToken();
@@ -184,20 +185,28 @@ public class HedgehogClient implements AutoCloseable {
 	 * list given as null counts as no peers, and a peer given as null is passed over.
 	 */
 	public boolean connected() {
+		final List<Peer> peers = peers().orElse(List.of());
+
+		if (peers.stream().anyMatch(peer -> peer.connected() != null)) {
+			return peers.stream().anyMatch(peer -> Boolean.TRUE.equals(peer.connected()));
+		}
+
+		return peers.stream().anyMatch(peer -> peer.nsPing() > 0);
+	}
+
+	/**
+	 * The nodes Hedgehog knows of, or empty when it does not answer. A list given as null counts as no nodes,
+	 * and a node given as null is passed over.
+	 */
+	public Optional<List<Peer>> peers() {
 		try {
 			final List<Peer> listed = ask(hedgehog.path("node"), response -> response.getStatus() == NO_CONTENT
 				? List.<Peer>of() : read(response, answer -> answer.readEntity(PEERS))
 			);
-			final List<Peer> peers = listed == null ? List.of()
-				: listed.stream().filter(Objects::nonNull).toList();
 
-			if (peers.stream().anyMatch(peer -> peer.connected() != null)) {
-				return peers.stream().anyMatch(peer -> Boolean.TRUE.equals(peer.connected()));
-			}
-
-			return peers.stream().anyMatch(peer -> peer.nsPing() > 0);
+			return Optional.of(listed == null ? List.of() : listed.stream().filter(Objects::nonNull).toList());
 		} catch (HedgehogUnavailable | SnapshotMissing | IllegalArgumentException | IllegalStateException e) {
-			return false;
+			return Optional.empty();
 		}
 	}
 
