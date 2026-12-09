@@ -29,6 +29,7 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
@@ -140,10 +141,15 @@ final class RunningJanus implements AutoCloseable {
 	}
 
 	/* The engine keeps its data under the configuration folder of the home on Linux, under the home macOS's own
-	   frameworks are given on macOS, and under the per-user folders on Windows. */
-	private static Map<String, String> homeEnvironment(final String home) {
+	   frameworks are given on macOS, and under the per-user folders on Windows. Windows finds those through the
+	   profile and fails for one that is missing, so they are made where it has them under the home. */
+	private static Map<String, String> homeEnvironment(final String home) throws IOException {
+		final Path appData = Path.of(home, "AppData");
+
 		return Map.of("HOME", home, "XDG_CONFIG_HOME", Path.of(home, ".config").toString(),
-			"CFFIXED_USER_HOME", home, "USERPROFILE", home, "APPDATA", home, "LOCALAPPDATA", home
+			"CFFIXED_USER_HOME", home, "USERPROFILE", home,
+			"APPDATA", Files.createDirectories(appData.resolve("Roaming")).toString(),
+			"LOCALAPPDATA", Files.createDirectories(appData.resolve("Local")).toString()
 		);
 	}
 
