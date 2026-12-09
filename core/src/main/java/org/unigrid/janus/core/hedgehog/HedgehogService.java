@@ -198,6 +198,7 @@ public class HedgehogService {
 		daemon.environment().put(TOKEN_VARIABLE, client.token());
 
 		try {
+			HedgehogLaunch.makeFolders(settings.environment());
 			Files.createDirectories(logFile.getParent());
 			return daemon.redirectErrorStream(true)
 				.redirectOutput(ProcessBuilder.Redirect.appendTo(logFile.toFile())).start();

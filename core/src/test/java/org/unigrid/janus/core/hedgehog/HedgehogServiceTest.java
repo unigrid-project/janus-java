@@ -604,6 +604,20 @@ public class HedgehogServiceTest {
 		assertTrue(Files.readAllLines(home.resolve(FakeHedgehog.ENVIRONMENT)).contains("HEDGEHOG_SETTING=kept"));
 	}
 
+	/* Windows finds no per-user folder that is missing, so those of a home Hedgehog is given are made first. */
+	@Example
+	public void shouldMakeThePerUserFoldersOfTheHomeItIsGivenBeforeHedgehogStarts() throws IOException {
+		final Path wallet = home.resolve("wallet");
+		final Map<String, String> environment = HedgehogLaunch.homeEnvironment(wallet, "Windows 11");
+
+		Files.writeString(home.resolve(FakeHedgehog.LEDGER), "SIGNED");
+		launching(settings(List.of(), environment, List.of())).prepare();
+
+		assertEquals(Phase.READY, settle(service).phase(), service.state().reason());
+		assertTrue(Files.isDirectory(Path.of(environment.get("APPDATA"))));
+		assertTrue(Files.isDirectory(Path.of(environment.get("LOCALAPPDATA"))));
+	}
+
 	/* Only the client of the service knows the token, so a Hedgehog started with another would never answer it. */
 	@Example
 	public void shouldKeepItsOwnTokenWhateverTheSettingsHold() throws IOException {

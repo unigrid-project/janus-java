@@ -16,7 +16,9 @@
 
 package org.unigrid.janus.core.hedgehog;
 
+import java.io.IOException;
 import java.net.URI;
+import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -48,6 +50,8 @@ public record HedgehogLaunch(int restPort, List<String> arguments, Map<String, S
 	private static final Duration STANDARD_START_TIMEOUT = Duration.ofSeconds(30);
 	private static final int HIGHEST_PORT = 65535;
 	private static final String JAVA_OPTIONS = "JAVA_TOOL_OPTIONS";
+	private static final String ROAMING = "APPDATA";
+	private static final String LOCAL = "LOCALAPPDATA";
 
 	public HedgehogLaunch {
 		arguments = List.copyOf(arguments);
@@ -102,17 +106,18 @@ public record HedgehogLaunch(int restPort, List<String> arguments, Map<String, S
 	}
 
 	/**
-	 * The environment that makes Hedgehog keep its data under this home: its runtime, its ledger and its sporks.
-	 * On Linux the data home of the XDG base directories moves both Hedgehog's launcher and the Java it runs. The
-	 * entries for macOS and Windows are expected to be settled by running Hedgehog on those systems: the launcher
-	 * is taken to follow HOME there, and the per-user folders on Windows, while Java is told its home outright.
+	 * The environment that makes Hedgehog keep its data under this home: its ledger and its sporks, and on Linux and
+	 * Windows the runtime its launcher unpacks too. On Linux the data home of the XDG base directories moves both the
+	 * launcher and the Java it runs. On macOS Java is told its home outright, while the launcher unpacks into the
+	 * home of the user. On Windows both find the per-user folders through the profile, so the profile moves, and the
+	 * folders are named where Windows has them under it; Java is told its home as well.
 	 */
 	static Map<String, String> homeEnvironment(final Path home, final String osName) {
 		final String javaHome = "-Duser.home=\"" + home + "\"";
 
 		if (windows(osName)) {
-			return Map.of("LOCALAPPDATA", home.toString(), "APPDATA", home.toString(),
-				"USERPROFILE", home.toString(), JAVA_OPTIONS, javaHome
+			return Map.of("USERPROFILE", home.toString(), ROAMING, roaming(home).toString(),
+				LOCAL, local(home).toString(), JAVA_OPTIONS, javaHome
 			);
 		}
 
@@ -130,7 +135,7 @@ public record HedgehogLaunch(int restPort, List<String> arguments, Map<String, S
 	 */
 	static Path dataFolder(final Path home, final String osName) {
 		if (windows(osName)) {
-			return home.resolve("AppData").resolve("Roaming").resolve("Unigrid").resolve("Hedgehog");
+			return roaming(home).resolve("Unigrid").resolve("Hedgehog");
 		}
 
 		if (mac(osName)) {
@@ -138,6 +143,26 @@ public record HedgehogLaunch(int restPort, List<String> arguments, Map<String, S
 		}
 
 		return home.resolve("hedgehog");
+	}
+
+	/**
+	 * Makes the per-user folders this environment moves to, which have to be there before Hedgehog starts: the call
+	 * that finds them on Windows fails for one that is missing.
+	 */
+	static void makeFolders(final Map<String, String> environment) throws IOException {
+		for (final String folder : List.of(ROAMING, LOCAL)) {
+			if (environment.containsKey(folder)) {
+				Files.createDirectories(Path.of(environment.get(folder)));
+			}
+		}
+	}
+
+	private static Path roaming(final Path home) {
+		return home.resolve("AppData").resolve("Roaming");
+	}
+
+	private static Path local(final Path home) {
+		return home.resolve("AppData").resolve("Local");
 	}
 
 	private static boolean mac(final String osName) {

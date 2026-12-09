@@ -129,12 +129,15 @@ public class HedgehogLaunchTest {
 		);
 	}
 
+	/* Windows resolves the per-user folders from the profile, so they are moved with it and kept where it has them. */
 	@Example
 	public void shouldMoveTheDataHomeOfHedgehogOnWindows() {
 		final Path home = Path.of(USER_HOME, "network", "one");
+		final Path appData = home.resolve("AppData");
 
-		assertEquals(Map.of("LOCALAPPDATA", home.toString(), "APPDATA", home.toString(), "USERPROFILE",
-			home.toString(), "JAVA_TOOL_OPTIONS", "-Duser.home=\"" + home + "\""
+		assertEquals(Map.of("USERPROFILE", home.toString(), "APPDATA", appData.resolve("Roaming").toString(),
+			"LOCALAPPDATA", appData.resolve("Local").toString(),
+			"JAVA_TOOL_OPTIONS", "-Duser.home=\"" + home + "\""
 		), HedgehogLaunch.homeEnvironment(home, "Windows 11"));
 	}
 
