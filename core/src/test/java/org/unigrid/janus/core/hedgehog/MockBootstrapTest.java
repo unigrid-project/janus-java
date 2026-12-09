@@ -28,6 +28,7 @@ import java.security.Signature;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
 import org.junit.jupiter.api.Test;
@@ -104,8 +105,10 @@ public class MockBootstrapTest {
 		line.addAll(List.of(command));
 
 		final ProcessBuilder hedgehog = new ProcessBuilder(line).redirectErrorStream(true);
+		final Map<String, String> home = HedgehogLaunch.homeEnvironment(folder, System.getProperty("os.name"));
 
-		hedgehog.environment().putAll(HedgehogLaunch.homeEnvironment(folder, System.getProperty("os.name")));
+		HedgehogLaunch.makeFolders(home);
+		hedgehog.environment().putAll(home);
 
 		final Process process = hedgehog.start();
 		final String output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);

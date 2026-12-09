@@ -112,6 +112,7 @@ public final class SeedHedgehog implements AutoCloseable {
 		try {
 			final Path data = Files.createDirectories(dataFolder(setup.home()));
 
+			HedgehogLaunch.makeFolders(launch.environment());
 			Files.copy(setup.ledger(), data.resolve(LEDGER), StandardCopyOption.REPLACE_EXISTING);
 			return daemon.redirectErrorStream(true)
 				.redirectOutput(ProcessBuilder.Redirect.appendTo(launch.logFile().toFile())).start();
