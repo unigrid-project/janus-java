@@ -24,10 +24,12 @@ import java.math.BigDecimal;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
 import java.util.Comparator;
 import java.util.List;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.stream.IntStream;
 import java.util.stream.Stream;
 import net.jqwik.api.Example;
@@ -79,6 +81,7 @@ public class WalletControllerTest {
 	private WalletChoice choice;
 	private WalletController controller;
 	private List<String> addresses;
+	private final AtomicLong clock = new AtomicLong();
 
 	@BeforeTry
 	public void prepare() throws IOException {
@@ -89,7 +92,7 @@ public class WalletControllerTest {
 		chosen = new ChosenWallet(home.resolve("chosen"));
 		choice = new WalletChoice(new WalletBackup(home.resolve("backups"), Clock.systemUTC()));
 		controller = new WalletController(chosen, choice, hedgehog,
-			ledger, new ImportController(new DataDirectory(home), choice), ZoneOffset.UTC
+			ledger, new ImportController(new DataDirectory(home), choice), ZoneOffset.UTC, clock::get
 		);
 
 		try (InputStream in = getClass().getResourceAsStream(FIXTURE + ".addresses")) {
@@ -465,7 +468,7 @@ public class WalletControllerTest {
 		ledger.stop();
 		ledger = new WalletLedger(stand.client(), ZoneOffset.UTC);
 		controller = new WalletController(chosen, choice, hedgehog, ledger,
-			new ImportController(new DataDirectory(home), choice), ZoneOffset.UTC
+			new ImportController(new DataDirectory(home), choice), ZoneOffset.UTC, clock::get
 		);
 		chooseTheFixture();
 
@@ -599,6 +602,25 @@ public class WalletControllerTest {
 
 		assertEquals(Reach.DISCONNECTED, controller.onNetworkPoll().reach());
 		assertEquals(Reach.DISCONNECTED, controller.onPoll().network().reach());
+	}
+
+	/* Hedgehog 0.0.9 keeps listing a node it lost, with the time of the last ping it answered. */
+	@Example
+	public void shouldCallTheNetworkLostOnceThePingHasStoodStillForTooLong() throws Exception {
+		chooseTheFixture();
+		stand.pinged(2551150);
+		settle(controller.onClickContinue());
+
+		assertEquals(Reach.CONNECTED, controller.onNetworkPoll().reach());
+
+		clock.addAndGet(Duration.ofSeconds(71).toNanos());
+
+		assertEquals(Reach.DISCONNECTED, controller.onNetworkPoll().reach());
+		assertEquals(Reach.DISCONNECTED, controller.onPoll().network().reach());
+
+		stand.pinged(2600000);
+
+		assertEquals(Reach.CONNECTED, controller.onNetworkPoll().reach());
 	}
 
 	/* The chip drawn with the window asks at once; the one sent back as the answer waits its ten seconds. */

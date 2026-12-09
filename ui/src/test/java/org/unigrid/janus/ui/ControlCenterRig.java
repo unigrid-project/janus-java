@@ -84,7 +84,7 @@ public class ControlCenterRig implements AutoCloseable {
 		final WalletChoice choice = new WalletChoice(new WalletBackup(backups, Clock.systemUTC()));
 		final ImportController importer = new ImportController(new DataDirectory(data), choice);
 		final WalletController wallet = new WalletController(chosen, choice, hedgehog, ledger, importer,
-			ZoneOffset.UTC
+			ZoneOffset.UTC, System::nanoTime
 		);
 		final PhraseController phrase = new PhraseController(new EvmWalletStore(home.resolve("wallets")),
 			new SeedVault(new SecureRandom(), CHEAP_SEAL), wallet, importer, new SecureRandom()

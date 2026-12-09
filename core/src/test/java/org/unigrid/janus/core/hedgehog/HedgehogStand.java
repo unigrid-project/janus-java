@@ -139,8 +139,20 @@ public final class HedgehogStand implements AutoCloseable {
 
 	/** Lists a single peer, saying whether it is connected the way a newer Hedgehog does. */
 	public HedgehogStand peer(final boolean connected) {
-		stub.answer("/node", 200, "[{\"address\":\"seed.unigrid.org:52886\",\"nsPing\":1250000,\"connected\":"
-			+ connected + "}]"
+		return node(1250000, ",\"connected\":" + connected);
+	}
+
+	/**
+	 * Lists a single peer the way Hedgehog 0.0.9 does, which only says how long its last ping took. A time that
+	 * stays the same is all that Hedgehog shows of a node it has stopped hearing from.
+	 */
+	public HedgehogStand pinged(final long nsPing) {
+		return node(nsPing, "");
+	}
+
+	private HedgehogStand node(final long nsPing, final String connected) {
+		stub.answer("/node", 200, "[{\"address\":\"127.0.0.1:47111\",\"details\":{\"protocols\":null,\"version\":0},"
+			+ "\"nsPing\":" + nsPing + ",\"me\":false,\"uri\":\"/127.0.0.1:47111\"" + connected + "}]"
 		);
 		return this;
 	}

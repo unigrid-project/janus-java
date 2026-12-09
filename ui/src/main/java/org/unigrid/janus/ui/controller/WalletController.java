@@ -31,6 +31,7 @@ import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.LongSupplier;
 import java.util.function.Predicate;
 import java.util.stream.Stream;
 import lombok.extern.slf4j.Slf4j;
@@ -39,6 +40,7 @@ import org.unigrid.janus.core.WalletChoice;
 import org.unigrid.janus.core.hedgehog.AddressBalance;
 import org.unigrid.janus.core.hedgehog.HedgehogService;
 import org.unigrid.janus.core.hedgehog.HedgehogState;
+import org.unigrid.janus.core.hedgehog.ReachTracker;
 import org.unigrid.janus.core.wallet.LedgerState;
 import org.unigrid.janus.core.wallet.MonthlyBalance;
 import org.unigrid.janus.core.wallet.WalletCsv;
@@ -94,6 +96,7 @@ public class WalletController {
 	private final WalletLedger ledger;
 	private final ImportController importer;
 	private final ZoneId zone;
+	private final ReachTracker tracker;
 
 	private volatile Tab tab = Tab.DASHBOARD;
 	private volatile Filter filter = Filter.ALL;
@@ -112,11 +115,13 @@ public class WalletController {
 	public WalletController(final ChosenWallet chosen, final WalletChoice choice, final HedgehogService hedgehog,
 		final WalletLedger ledger, final ImportController importer) {
 
-		this(chosen, choice, hedgehog, ledger, importer, ZoneId.systemDefault());
+		this(chosen, choice, hedgehog, ledger, importer, ZoneId.systemDefault(), System::nanoTime);
 	}
 
+	/** The network is judged by a clock of nanoseconds that only ever grow, as {@link System#nanoTime()} gives. */
 	public WalletController(final ChosenWallet chosen, final WalletChoice choice, final HedgehogService hedgehog,
-		final WalletLedger ledger, final ImportController importer, final ZoneId zone) {
+		final WalletLedger ledger, final ImportController importer, final ZoneId zone,
+		final LongSupplier nanoClock) {
 
 		this.chosen = chosen;
 		this.choice = choice;
@@ -124,6 +129,7 @@ public class WalletController {
 		this.ledger = ledger;
 		this.importer = importer;
 		this.zone = zone;
+		this.tracker = new ReachTracker(nanoClock, ReachTracker.WINDOW);
 	}
 
 	/** What the window opens on: the wallet chosen on an earlier start, or else the welcome card. */
@@ -173,12 +179,13 @@ public class WalletController {
 
 	/*
 	 * Asked for every so often by the top bar. Hedgehog is only asked once it is ready, and what it said is kept
-	 * for the window to show when it is drawn again in between. Until then the network is not known.
+	 * for the window to show when it is drawn again in between. Until then the network is not known. A ping only
+	 * says the network is reached while it keeps changing, so each peer list is held against the one before.
 	 */
 	@Action("network-status")
 	public NetworkView onNetworkPoll() {
-		reach = hedgehog.state().phase() == HedgehogState.Phase.READY ? Reach.of(hedgehog.client().connected())
-			: Reach.UNKNOWN;
+		reach = hedgehog.state().phase() == HedgehogState.Phase.READY
+			? Reach.of(tracker.reached(hedgehog.client().peers())) : Reach.UNKNOWN;
 		return new NetworkView(reach, false);
 	}
 

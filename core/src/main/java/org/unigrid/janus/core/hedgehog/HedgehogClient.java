@@ -180,21 +180,6 @@ public class HedgehogClient implements AutoCloseable {
 	}
 
 	/**
-	 * Whether Hedgehog reaches the network: some peer is connected, as a newer Hedgehog says of each one, or
-	 * failing that some peer has answered a ping. No peers, or no answer from Hedgehog, means it does not. A
-	 * list given as null counts as no peers, and a peer given as null is passed over.
-	 */
-	public boolean connected() {
-		final List<Peer> peers = peers().orElse(List.of());
-
-		if (peers.stream().anyMatch(peer -> peer.connected() != null)) {
-			return peers.stream().anyMatch(peer -> Boolean.TRUE.equals(peer.connected()));
-		}
-
-		return peers.stream().anyMatch(peer -> peer.nsPing() > 0);
-	}
-
-	/**
 	 * The nodes Hedgehog knows of, or empty when it does not answer. A list given as null counts as no nodes,
 	 * and a node given as null is passed over.
 	 */

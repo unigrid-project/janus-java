@@ -95,7 +95,7 @@ public class WalletFlowTest {
 		assertEquals("Disconnected", screen.find(NETWORK).text());
 		assertEquals("every 10s", screen.find(NETWORK).attr("hx-trigger"));
 
-		rig.hedgehog().peer(true);
+		rig.hedgehog().pinged(2551150);
 		screen.trigger(NETWORK, Map.of());
 
 		assertEquals("Connected", screen.find(NETWORK).text());
