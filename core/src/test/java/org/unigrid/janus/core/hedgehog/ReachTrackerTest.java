@@ -48,6 +48,15 @@ public class ReachTrackerTest {
 		clock.addAndGet(Duration.ofSeconds(seconds).toNanos());
 	}
 
+	/* A ping that moves at 0, 20 and 40 seconds and then stays as it is. */
+	private void pingUntilFortySeconds() {
+		assertTrue(reached(new Peer(SEED, null, 1_250_000)));
+		elapse(20);
+		assertTrue(reached(new Peer(SEED, null, 1_300_000)));
+		elapse(20);
+		assertTrue(reached(new Peer(SEED, null, 1_350_000)));
+	}
+
 	@Example
 	public void shouldSayNoWhenHedgehogDoesNotAnswer() {
 		assertFalse(tracker.reached(Optional.empty()));
@@ -88,5 +97,76 @@ public class ReachTrackerTest {
 		assertTrue(reached(new Peer(SEED, null, 5)));
 		elapse(2);
 		assertFalse(reached(new Peer(SEED, null, 5)));
+	}
+
+	@Example
+	public void shouldStayReachedWhileThePingKeepsChanging() {
+		assertTrue(reached(new Peer(SEED, null, 1_250_000)));
+		elapse(20);
+		assertTrue(reached(new Peer(SEED, null, 1_300_000)));
+		elapse(20);
+		assertTrue(reached(new Peer(SEED, null, 1_350_000)));
+		elapse(20);
+		assertTrue(reached(new Peer(SEED, null, 1_400_000)));
+		elapse(20);
+		assertTrue(reached(new Peer(SEED, null, 1_450_000)));
+		elapse(20);
+		assertTrue(reached(new Peer(SEED, null, 1_450_000)));
+	}
+
+	@Example
+	public void shouldCallItLostOnceThePingHasFrozenForAWindow() {
+		pingUntilFortySeconds();
+		elapse(60);
+		assertTrue(reached(new Peer(SEED, null, 1_350_000)));
+		elapse(11);
+		assertFalse(reached(new Peer(SEED, null, 1_350_000)));
+	}
+
+	@Example
+	public void shouldReachAgainWhenAFrozenPingMoves() {
+		pingUntilFortySeconds();
+		elapse(71);
+		assertFalse(reached(new Peer(SEED, null, 1_350_000)));
+		elapse(9);
+		assertTrue(reached(new Peer(SEED, null, 1_400_000)));
+	}
+
+	@Example
+	public void shouldNeverCountAPingOfZero() {
+		assertFalse(reached(new Peer(SEED, null, 0)));
+		elapse(35);
+		assertFalse(reached(new Peer(SEED, null, 0)));
+		elapse(36);
+		assertFalse(reached(new Peer(SEED, null, 0)));
+		elapse(70);
+		assertFalse(reached(new Peer(SEED, null, 0)));
+	}
+
+	@Example
+	public void shouldForgetANodeThatLeavesTheList() {
+		assertTrue(reached(new Peer(SEED, null, 1_250_000)));
+		elapse(50);
+		assertFalse(reached(new Peer(OTHER_SEED, null, 0)));
+		elapse(50);
+		assertTrue(reached(new Peer(SEED, null, 1_250_000)));
+		elapse(69);
+		assertTrue(reached(new Peer(SEED, null, 1_250_000)));
+		elapse(2);
+		assertFalse(reached(new Peer(SEED, null, 1_250_000)));
+	}
+
+	/* By 80 seconds the first node has been frozen for longer than a window, the second one still moves. */
+	@Example
+	public void shouldKeepNodesApartByAddress() {
+		assertTrue(reached(new Peer(SEED, null, 1_250_000), new Peer(OTHER_SEED, null, 2_500_000)));
+		elapse(40);
+		assertTrue(reached(new Peer(SEED, null, 1_250_000), new Peer(OTHER_SEED, null, 2_550_000)));
+		elapse(40);
+		assertTrue(reached(new Peer(SEED, null, 1_250_000), new Peer(OTHER_SEED, null, 2_600_000)));
+		elapse(69);
+		assertTrue(reached(new Peer(SEED, null, 1_250_000), new Peer(OTHER_SEED, null, 2_600_000)));
+		elapse(2);
+		assertFalse(reached(new Peer(SEED, null, 1_250_000), new Peer(OTHER_SEED, null, 2_600_000)));
 	}
 }
