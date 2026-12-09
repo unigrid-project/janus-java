@@ -1,0 +1,259 @@
+/*
+    The Janus Wallet
+    Copyright © 2021-2026 Stiftelsen The Unigrid Foundation
+
+    This program is free software: you can redistribute it and/or modify it under the terms of the
+    addended GNU Affero General Public License as published by the Free Software Foundation, version 3
+    of the License (see COPYING and COPYING.addendum).
+
+    This program is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without
+    even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+    GNU Affero General Public License for more details.
+
+    You should have received an addended copy of the GNU Affero General Public License with this program.
+    If not, see <http://www.gnu.org/licenses/> and <https://github.com/unigrid-project/janus-java>.
+ */
+
+package org.unigrid.janus.desktop;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.security.KeyPair;
+import java.time.Duration;
+import java.time.Instant;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.concurrent.TimeUnit;
+import java.util.stream.Collectors;
+import java.util.stream.Stream;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
+import org.junit.jupiter.api.condition.EnabledIfSystemProperty;
+import org.junit.jupiter.api.extension.RegisterExtension;
+import org.junit.jupiter.api.extension.TestExecutionExceptionHandler;
+import org.junit.jupiter.api.io.TempDir;
+import org.unigrid.janus.core.ChosenWallet;
+import org.unigrid.janus.core.hedgehog.HedgehogLaunch;
+import org.unigrid.janus.core.hedgehog.HedgehogLocation;
+import org.unigrid.janus.core.hedgehog.Loopback;
+import org.unigrid.janus.core.hedgehog.MockBootstrap;
+import org.unigrid.janus.core.hedgehog.PinnedHedgehog;
+import org.unigrid.janus.core.hedgehog.SeedHedgehog;
+import org.unigrid.janus.core.legacy.LegacyWallet;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assertions.fail;
+
+/**
+ * Two installed wallets, each in a window of its own, on a network of two seeds of the real Hedgehog on the loopback
+ * address of this computer. The top bar of each window says the wallet is connected while a seed is there and
+ * disconnected once both are gone. Each window has a home of its own, so the two share neither the wallet they open
+ * on nor Hedgehog's files, and settings of its own that name both seeds. It installs software and opens windows, so
+ * it runs only where janus.installed-wallet is true, which only the workflow sets.
+ */
+@EnabledIfSystemProperty(named = "janus.installed-wallet", matches = "true")
+@Timeout(value = 20, unit = TimeUnit.MINUTES)
+public class InstalledNetworkIT {
+	private static final Path DIST = Path.of("target", "dist").toAbsolutePath();
+	private static final Path EVIDENCE = Path.of("target", "installed-wallet", "network").toAbsolutePath();
+	private static final String LOOPBACK = "127.0.0.1";
+	private static final String PILL = ".app__chip--network .app__state";
+	private static final String CONNECTED = "Connected";
+	private static final String DISCONNECTED = "Disconnected";
+	private static final Duration POLL = Duration.ofSeconds(5);
+	private static final int LOG_TAIL = 20;
+
+	/*
+	 * The pill shows once Hedgehog is ready and has answered, and asks again every ten seconds. On Linux both windows
+	 * showed Connected 50 to 56 seconds after they opened and Disconnected 65 to 70 seconds after the seeds were
+	 * killed; a window has three minutes for each, as a start depends on the computer more than the rest does.
+	 * Hedgehog gets as long to answer as a seed does, since unpacking its runtime is most of its start.
+	 */
+	private static final Duration WINDOWS_CONNECT = Duration.ofMinutes(3);
+	private static final Duration WINDOWS_DISCONNECT = Duration.ofMinutes(3);
+	private static final Duration HEDGEHOG_START = Duration.ofSeconds(60);
+
+	/* A window as the test runs it: the installed Janus, the folder its evidence goes to and Hedgehog's log. */
+	private record Window(String name, RunningJanus janus, Path evidence, Path hedgehogLog) {
+		String pill() {
+			return String.join("", janus.page().locator(PILL).allTextContents());
+		}
+	}
+
+	/* A moment the test counts from, named as its reports and failures name it. */
+	private record Since(Instant at, String what) {
+		static Since now(final String what) {
+			return new Since(Instant.now(), what);
+		}
+
+		Duration took() {
+			return Duration.between(at, Instant.now());
+		}
+	}
+
+	@TempDir
+	private static Path scratch;
+
+	private static Path launcher;
+	private static Path wallet;
+	private static Path ledger;
+	private static String networkKeys;
+
+	private final List<Window> windows = new ArrayList<>();
+	private SeedHedgehog first;
+	private SeedHedgehog second;
+
+	@RegisterExtension
+	private final TestExecutionExceptionHandler evidence = (context, failure) -> {
+		windows.forEach(window -> keepScreenshot(window, failure));
+		throw failure;
+	};
+
+	/* The ledger holds the wallet's first address, so each window has a wallet to show while it waits. */
+	@BeforeAll
+	static void installOverAMockedLedger() throws Exception {
+		final KeyPair keys = MockBootstrap.keys();
+
+		Files.createDirectories(EVIDENCE);
+		wallet = scratch.resolve("wallet.dat");
+		ledger = scratch.resolve("bootstrap.dat");
+
+		try (InputStream in = InstalledNetworkIT.class.getResourceAsStream("wallet.dat")) {
+			Files.copy(in, wallet);
+		}
+
+		networkKeys = MockBootstrap.publicKey(keys);
+		MockBootstrap.write(ledger, LegacyWallet.addresses(wallet).first(), MockBootstrap.HISTORY, keys);
+		launcher = Installation.install(DIST, scratch, EVIDENCE);
+	}
+
+	/* The windows go first, as each would otherwise keep a Hedgehog that asks after the seeds. */
+	@AfterEach
+	void takeTheNetworkDown() {
+		windows.forEach(window -> window.janus().close());
+		Stream.of(first, second).filter(Objects::nonNull).forEach(SeedHedgehog::close);
+	}
+
+	@Test
+	public void shouldShowEachWindowConnectedWhileASeedIsThereAndDisconnectedOnceBothAreGone() throws Exception {
+		startTheSeeds();
+		openTheWindows();
+
+		await(Since.now("the windows opened"), WINDOWS_CONNECT, CONNECTED);
+		first.kill();
+		second.kill();
+		await(Since.now("both seeds were killed"), WINDOWS_DISCONNECT, DISCONNECTED);
+
+		for (final Window window : windows) {
+			assertTrue(window.janus().quit(), window.name() + " kept running after its window was closed");
+		}
+	}
+
+	private void startTheSeeds() {
+		first = seed("first-seed");
+		second = seed("second-seed");
+		first.join(second);
+		second.join(first);
+	}
+
+	private SeedHedgehog seed(final String name) {
+		return Loopback.withFreePorts(2, ports -> SeedHedgehog.start(PinnedHedgehog.executable(),
+			scratch.resolve(name), ledger, ports[0], ports[1], networkKeys
+		));
+	}
+
+	private void openTheWindows() throws IOException, InterruptedException {
+		final int[] ports = Loopback.withFreePorts(4, given -> given);
+
+		windows.add(open("first-window", 9333, ports[0], ports[1]));
+		windows.add(open("second-window", 9334, ports[2], ports[3]));
+	}
+
+	/*
+	 * Each window opens on a wallet chosen before, as Janus does on a start after the first, and keeps its files in a
+	 * home of its own, where Hedgehog finds the ledger already so that none is downloaded. Hedgehog is the one the
+	 * seeds run, so neither window downloads it.
+	 */
+	private Window open(final String name, final int debuggingPort, final int restPort, final int netPort)
+		throws IOException, InterruptedException {
+
+		final Path home = Files.createDirectories(scratch.resolve(name));
+		final Path folder = Files.createDirectories(EVIDENCE.resolve(name));
+		final Path backup = home.resolve("wallet.dat");
+		final Path hedgehogLog = folder.resolve("hedgehog.log");
+		final Map<String, String> settings = new LinkedHashMap<>();
+
+		Files.copy(wallet, backup);
+		new ChosenWallet(home.resolve(".janus").resolve("wallet")).remember(backup);
+		Files.copy(ledger, Files.createDirectories(home.resolve(SeedHedgehog.DATA_FOLDER)).resolve("bootstrap.dat"));
+
+		settings.put("user.home", home.toString());
+		settings.put(HedgehogLocation.PROPERTY, PinnedHedgehog.executable().toString());
+		settings.put(HedgehogLaunch.REST_PORT, Integer.toString(restPort));
+		settings.put(HedgehogLaunch.ARGUMENTS, "--nethost=" + LOOPBACK + ",--netport=" + netPort + ",--no-seeds");
+		settings.put(HedgehogLaunch.HOME, home.toString());
+		settings.put(HedgehogLaunch.NODES, first.address() + "," + second.address());
+		settings.put(HedgehogLaunch.LOG, hedgehogLog.toString());
+		settings.put(HedgehogLaunch.START_TIMEOUT, Long.toString(HEDGEHOG_START.toSeconds()));
+
+		return new Window(name, RunningJanus.start(launcher, networkKeys, folder.resolve("janus.log"), List.of(home),
+			debuggingPort, settings
+		), folder, hedgehogLog);
+	}
+
+	/* Waits for every window to show the state, failing with what the network looks like when one does not. */
+	private void await(final Since since, final Duration deadline, final String state) throws InterruptedException {
+		while (!windows.stream().allMatch(window -> state.equals(window.pill()))) {
+			if (since.took().compareTo(deadline) > 0) {
+				fail("The windows did not all show " + state + " within " + deadline.toSeconds()
+					+ " seconds after " + since.what() + network()
+				);
+			}
+
+			Thread.sleep(POLL);
+		}
+
+		System.out.println("Both windows showed " + state + " " + since.took().toSeconds() + " seconds after "
+			+ since.what());
+	}
+
+	/* What each seed lists as its nodes and what each window shows, along with the end of each Hedgehog's log. */
+	private String network() {
+		final Stream<String> seeds = Stream.of(first, second).map(seed -> "seed " + seed.address() + " lists "
+			+ seed.peers() + "\nthe end of its log:\n" + tail(seed.log())
+		);
+		final Stream<String> shown = windows.stream().map(window -> window.name() + " shows "
+			+ (window.pill().isEmpty() ? "no pill" : window.pill()) + "\nthe end of its Hedgehog's log:\n"
+			+ tail(window.hedgehogLog())
+		);
+
+		return Stream.concat(seeds, shown)
+			.collect(Collectors.joining("\n", "\nWhat the network looked like:\n", ""));
+	}
+
+	private static String tail(final Path log) {
+		try {
+			final List<String> lines = new String(Files.readAllBytes(log), StandardCharsets.UTF_8).lines()
+				.filter(line -> !line.isBlank()).toList();
+
+			return String.join("\n", lines.subList(Math.max(0, lines.size() - LOG_TAIL), lines.size()));
+		} catch (IOException e) {
+			return "its log could not be read: " + e;
+		}
+	}
+
+	private static void keepScreenshot(final Window window, final Throwable failure) {
+		try {
+			window.janus().screenshot(window.evidence().resolve("window.png"));
+		} catch (RuntimeException e) {
+			failure.addSuppressed(e);
+		}
+	}
+}
