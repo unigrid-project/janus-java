@@ -116,8 +116,9 @@ public class NetworkIT {
 	/* Every Hedgehog is ended whatever happened, and their homes go with the folder that holds them. */
 	@AfterTry
 	public void takeTheNetworkDown() throws IOException {
-		wallets.forEach(wallet -> wallet.service().stop());
-		Stream.of(first, second).filter(Objects::nonNull).forEach(SeedHedgehog::close);
+		try (SeedHedgehog _ = first; SeedHedgehog _ = second) {
+			wallets.forEach(wallet -> wallet.service().stop());
+		}
 
 		try (Stream<Path> paths = Files.walk(folder)) {
 			paths.sorted(Comparator.reverseOrder()).forEach(path -> path.toFile().delete());

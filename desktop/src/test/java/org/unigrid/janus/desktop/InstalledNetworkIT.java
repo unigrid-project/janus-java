@@ -28,7 +28,6 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
@@ -137,8 +136,9 @@ public class InstalledNetworkIT {
 	/* The windows go first, as each would otherwise keep a Hedgehog that asks after the seeds. */
 	@AfterEach
 	void takeTheNetworkDown() {
-		windows.forEach(window -> window.janus().close());
-		Stream.of(first, second).filter(Objects::nonNull).forEach(SeedHedgehog::close);
+		try (SeedHedgehog _ = first; SeedHedgehog _ = second) {
+			windows.forEach(window -> window.janus().close());
+		}
 	}
 
 	@Test
