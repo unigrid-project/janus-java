@@ -19,6 +19,7 @@ package org.unigrid.janus.core.hedgehog;
 import java.net.URI;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Properties;
@@ -109,6 +110,70 @@ public class HedgehogLaunchTest {
 	}
 
 	@Example
+	public void shouldMoveTheDataHomeOfHedgehogOnLinux() {
+		final Path home = Path.of(USER_HOME, "network", "one");
+
+		assertEquals(Map.of("XDG_DATA_HOME", home.toString()), HedgehogLaunch.homeEnvironment(home, "Linux"));
+		assertEquals(Map.of("XDG_DATA_HOME", home.toString()), HedgehogLaunch.homeEnvironment(home, "FreeBSD"));
+	}
+
+	@Example
+	public void shouldMoveTheDataHomeOfHedgehogOnMacOs() {
+		final Path home = Path.of(USER_HOME, "network", "one");
+
+		assertEquals(Map.of("HOME", home.toString(), "JAVA_TOOL_OPTIONS", "-Duser.home=\"" + home + "\""),
+			HedgehogLaunch.homeEnvironment(home, "Mac OS X")
+		);
+	}
+
+	@Example
+	public void shouldMoveTheDataHomeOfHedgehogOnWindows() {
+		final Path home = Path.of(USER_HOME, "network", "one");
+
+		assertEquals(Map.of("LOCALAPPDATA", home.toString(), "APPDATA", home.toString(), "USERPROFILE",
+			home.toString(), "JAVA_TOOL_OPTIONS", "-Duser.home=\"" + home + "\""
+		), HedgehogLaunch.homeEnvironment(home, "Windows 11"));
+	}
+
+	@Example
+	public void shouldPutTheDataHomeItIsGivenInTheEnvironment() {
+		final Path home = Path.of(USER_HOME, "network", "one").toAbsolutePath();
+		final Properties settings = settings(HedgehogLaunch.HOME, home.toString(), "os.name", "Linux");
+
+		assertEquals(Map.of("XDG_DATA_HOME", home.toString()),
+			HedgehogLaunch.fromProperties(settings).environment()
+		);
+	}
+
+	@Example
+	public void shouldPutItsEntriesInTheEnvironmentInPlaceOfThoseInherited() {
+		final Map<String, String> environment = new HashMap<>(Map.of("XDG_DATA_HOME", "/elsewhere", "PATH", "/bin"));
+
+		launch(Map.of("XDG_DATA_HOME", "/network/one")).addTo(environment);
+		assertEquals(Map.of("XDG_DATA_HOME", "/network/one", "PATH", "/bin"), environment);
+	}
+
+	/* Janus may itself have been started with Java options, which Hedgehog's Java inherits and has to keep. */
+	@Example
+	public void shouldAddItsJavaOptionsAfterThoseInherited() {
+		final Map<String, String> environment = new HashMap<>(Map.of("JAVA_TOOL_OPTIONS", "-Dinherited=yes"));
+
+		launch(Map.of("JAVA_TOOL_OPTIONS", "-Duser.home=/network/one")).addTo(environment);
+		assertEquals(Map.of("JAVA_TOOL_OPTIONS", "-Dinherited=yes -Duser.home=/network/one"), environment);
+
+		final Map<String, String> blank = new HashMap<>(Map.of("JAVA_TOOL_OPTIONS", " "));
+
+		launch(Map.of("JAVA_TOOL_OPTIONS", "-Duser.home=/network/one")).addTo(blank);
+		assertEquals(Map.of("JAVA_TOOL_OPTIONS", "-Duser.home=/network/one"), blank);
+	}
+
+	private static HedgehogLaunch launch(final Map<String, String> environment) {
+		return new HedgehogLaunch(52884, List.of(), environment, List.of(), Path.of("hedgehog.log"),
+			Duration.ofSeconds(30)
+		);
+	}
+
+	@Example
 	public void shouldRefuseARestPortThatIsNoPort() {
 		for (final String port : List.of("hedgehog", "0", "-1", "65536", "4.5")) {
 			assertRefused(HedgehogLaunch.REST_PORT, port);
@@ -117,7 +182,7 @@ public class HedgehogLaunchTest {
 
 	@Example
 	public void shouldRefuseASettingThatIsEmpty() {
-		for (final String property : List.of(HedgehogLaunch.REST_PORT, HedgehogLaunch.ARGUMENTS,
+		for (final String property : List.of(HedgehogLaunch.REST_PORT, HedgehogLaunch.ARGUMENTS, HedgehogLaunch.HOME,
 			HedgehogLaunch.NODES, HedgehogLaunch.LOG, HedgehogLaunch.START_TIMEOUT)) {
 
 			assertRefused(property, "");

@@ -23,6 +23,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalLong;
@@ -39,12 +40,14 @@ public record HedgehogLaunch(int restPort, List<String> arguments, Map<String, S
 	public static final String REST_PORT = "janus.hedgehog.rest-port";
 	public static final String ARGUMENTS = "janus.hedgehog.arguments";
 	public static final String NETWORK_KEYS = "janus.hedgehog.network-keys";
+	public static final String HOME = "janus.hedgehog.home";
 	public static final String NODES = "janus.hedgehog.nodes";
 	public static final String LOG = "janus.hedgehog.log";
 	public static final String START_TIMEOUT = "janus.hedgehog.start-timeout";
 
 	private static final Duration STANDARD_START_TIMEOUT = Duration.ofSeconds(30);
 	private static final int HIGHEST_PORT = 65535;
+	private static final String JAVA_OPTIONS = "JAVA_TOOL_OPTIONS";
 
 	public HedgehogLaunch {
 		arguments = List.copyOf(arguments);
@@ -84,7 +87,9 @@ public record HedgehogLaunch(int restPort, List<String> arguments, Map<String, S
 		return new HedgehogLaunch(
 			setting(properties, REST_PORT).map(value -> port(REST_PORT, value)).orElse(standard.restPort()),
 			arguments,
-			Map.of(),
+			setting(properties, HOME).map(value -> homeEnvironment(path(HOME, value).toAbsolutePath(),
+				properties.getProperty("os.name"))
+			).orElse(Map.of()),
 			nodes,
 			setting(properties, LOG).map(value -> path(LOG, value)).orElse(standard.logFile()),
 			setting(properties, START_TIMEOUT).map(HedgehogLaunch::seconds).orElse(standard.startTimeout())
@@ -94,6 +99,39 @@ public record HedgehogLaunch(int restPort, List<String> arguments, Map<String, S
 	/** Where Hedgehog's REST interface answers, which is always on this computer. */
 	public URI base() {
 		return URI.create("https://127.0.0.1:" + restPort);
+	}
+
+	/**
+	 * The environment that makes Hedgehog keep its data under this home: its runtime, its ledger and its sporks.
+	 * On Linux the data home of the XDG base directories moves both Hedgehog's launcher and the Java it runs. The
+	 * entries for macOS and Windows are expected to be settled by running Hedgehog on those systems: the launcher
+	 * is taken to follow HOME there, and the per-user folders on Windows, while Java is told its home outright.
+	 */
+	static Map<String, String> homeEnvironment(final Path home, final String osName) {
+		final String os = osName.toLowerCase(Locale.ROOT);
+		final String javaHome = "-Duser.home=\"" + home + "\"";
+
+		if (os.contains("win")) {
+			return Map.of("LOCALAPPDATA", home.toString(), "APPDATA", home.toString(),
+				"USERPROFILE", home.toString(), JAVA_OPTIONS, javaHome
+			);
+		}
+
+		if (os.contains("mac") || os.contains("darwin")) {
+			return Map.of("HOME", home.toString(), JAVA_OPTIONS, javaHome);
+		}
+
+		return Map.of("XDG_DATA_HOME", home.toString());
+	}
+
+	/**
+	 * Puts these settings into the environment Hedgehog is started with, in place of what it would inherit, except
+	 * for the Java options: those of the Janus that starts Hedgehog are kept, and these follow them.
+	 */
+	void addTo(final Map<String, String> inherited) {
+		environment.forEach((name, value) -> inherited.merge(name, value, (before, added) ->
+			JAVA_OPTIONS.equals(name) && !before.isBlank() ? before + " " + added : added
+		));
 	}
 
 	private static Optional<String> setting(final Properties properties, final String property) {
