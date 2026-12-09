@@ -40,6 +40,7 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import java.util.function.Function;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import javax.imageio.ImageIO;
 import org.unigrid.janus.core.hedgehog.HedgehogLaunch;
@@ -51,7 +52,7 @@ import org.unigrid.oriel.window.BrowserWindow;
  */
 final class RunningJanus implements AutoCloseable {
 	private static final int PORT = 9333;
-	private static final String ADDRESS = "http://127.0.0.1:" + PORT;
+	private static final String USER_HOME = "user.home";
 	private static final Duration START = Duration.ofMinutes(3);
 	private static final Duration STOP = Duration.ofMinutes(1);
 	private static final Duration POLL = Duration.ofSeconds(1);
@@ -81,17 +82,35 @@ final class RunningJanus implements AutoCloseable {
 	static RunningJanus start(final Path launcher, final String networkKeys, final Path log,
 		final List<Path> hedgehog) throws IOException, InterruptedException {
 
+		return start(launcher, networkKeys, log, hedgehog, PORT, Map.of());
+	}
+
+	/**
+	 * Starts the launcher with its window open to debugging on this port and with these Java properties, which Janus
+	 * reads as it starts. A user.home among them is made the home of the process in its environment as well: the
+	 * browser engine finds the folder it keeps its data in through the environment, not through Java, and lets only
+	 * one engine at a time use that folder.
+	 */
+	static RunningJanus start(final Path launcher, final String networkKeys, final Path log,
+		final List<Path> hedgehog, final int debuggingPort, final Map<String, String> properties)
+		throws IOException, InterruptedException {
+
+		final String address = "http://127.0.0.1:" + debuggingPort;
 		final ProcessBuilder builder = new ProcessBuilder(launcher.toString()).redirectErrorStream(true)
 			.redirectOutput(ProcessBuilder.Redirect.appendTo(log.toFile()));
 
-		builder.environment().put("JAVA_TOOL_OPTIONS", "-D" + BrowserWindow.DEBUGGING_PORT + "=" + PORT + " -D"
-			+ HedgehogLaunch.NETWORK_KEYS + "=" + networkKeys);
+		builder.environment().put("JAVA_TOOL_OPTIONS", "-D" + BrowserWindow.DEBUGGING_PORT + "=" + debuggingPort
+			+ " -D" + HedgehogLaunch.NETWORK_KEYS + "=" + networkKeys + options(properties));
+
+		if (properties.containsKey(USER_HOME)) {
+			builder.environment().putAll(homeEnvironment(properties.get(USER_HOME)));
+		}
 
 		final Process process = builder.start();
 		final Path threads = log.resolveSibling(log.getFileName() + ".threads");
 
 		try {
-			awaitDebugging(process);
+			awaitDebugging(process, address);
 
 			/* Playwright only attaches to the browser Janus runs, so it needs none of its own. What it says to
 			   that browser is kept beside the log, the only way to see where an attach that never ends stops.
@@ -100,10 +119,10 @@ final class RunningJanus implements AutoCloseable {
 				.setEnv(Map.of("PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD", "1", "DEBUG", "pw:protocol", "DEBUG_FILE",
 					log.resolveSibling(PROTOCOL).toString())));
 
-			final Browser browser = playwright.chromium().connectOverCDP(ADDRESS);
+			final Browser browser = playwright.chromium().connectOverCDP(address);
 
-			return new RunningJanus(process, playwright, awaitPage(browser, log.resolveSibling(log.getFileName()
-				+ ".png")), hedgehog, threads);
+			return new RunningJanus(process, playwright, awaitPage(browser, address,
+				log.resolveSibling(log.getFileName() + ".png")), hedgehog, threads);
 		} catch (IOException | InterruptedException | RuntimeException e) {
 			if (process.isAlive()) {
 				dumpThreads(process, threads);
@@ -112,6 +131,20 @@ final class RunningJanus implements AutoCloseable {
 			end(process, process.descendants().toList(), hedgehog);
 			throw e;
 		}
+	}
+
+	/* Each value is quoted, so that a path with a space in it stays one option. */
+	private static String options(final Map<String, String> properties) {
+		return properties.entrySet().stream().map(property -> " -D" + property.getKey() + "=\"" + property.getValue()
+			+ "\"").collect(Collectors.joining());
+	}
+
+	/* The engine keeps its data under the configuration folder of the home on Linux, under the home macOS's own
+	   frameworks are given on macOS, and under the per-user folders on Windows. */
+	private static Map<String, String> homeEnvironment(final String home) {
+		return Map.of("HOME", home, "XDG_CONFIG_HOME", Path.of(home, ".config").toString(),
+			"CFFIXED_USER_HOME", home, "USERPROFILE", home, "APPDATA", home, "LOCALAPPDATA", home
+		);
 	}
 
 	Page page() {
@@ -190,9 +223,11 @@ final class RunningJanus implements AutoCloseable {
 		}
 	}
 
-	private static void awaitDebugging(final Process process) throws IOException, InterruptedException {
+	private static void awaitDebugging(final Process process, final String address)
+		throws IOException, InterruptedException {
+
 		final HttpClient http = HttpClient.newHttpClient();
-		final HttpRequest request = HttpRequest.newBuilder(URI.create(ADDRESS + "/json/version")).build();
+		final HttpRequest request = HttpRequest.newBuilder(URI.create(address + "/json/version")).build();
 		final Instant deadline = Instant.now().plus(START);
 
 		while (Instant.now().isBefore(deadline)) {
@@ -212,11 +247,12 @@ final class RunningJanus implements AutoCloseable {
 			Thread.sleep(POLL.toMillis());
 		}
 
-		throw new IOException("No debugging connection on " + ADDRESS + " within " + START);
+		throw new IOException("No debugging connection on " + address + " within " + START);
 	}
 
 	/* Without a page there is nothing for the browser to take a picture of, so the screen is taken instead. */
-	private static Page awaitPage(final Browser browser, final Path screen) throws IOException, InterruptedException {
+	private static Page awaitPage(final Browser browser, final String address, final Path screen)
+		throws IOException, InterruptedException {
 		final Instant deadline = Instant.now().plus(START);
 
 		while (Instant.now().isBefore(deadline)) {
@@ -232,7 +268,7 @@ final class RunningJanus implements AutoCloseable {
 
 		final String pages = browser.contexts().stream().flatMap(context -> context.pages().stream())
 			.map(Page::url).toList().toString();
-		final String targets = HttpClient.newHttpClient().send(HttpRequest.newBuilder(URI.create(ADDRESS
+		final String targets = HttpClient.newHttpClient().send(HttpRequest.newBuilder(URI.create(address
 			+ "/json/list")).build(), HttpResponse.BodyHandlers.ofString()).body();
 
 		String picture = "the screen is in " + screen;
