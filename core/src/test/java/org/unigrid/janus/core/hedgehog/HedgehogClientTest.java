@@ -29,6 +29,7 @@ import net.jqwik.api.Example;
 import net.jqwik.api.lifecycle.AfterTry;
 import net.jqwik.api.lifecycle.BeforeTry;
 import org.unigrid.janus.core.hedgehog.HedgehogClient.Peer;
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
@@ -409,6 +410,41 @@ public class HedgehogClientTest {
 	@Example
 	public void shouldUseATokenTooLongToGuess() {
 		assertTrue(client.token().length() >= 32, client.token());
+	}
+
+	@Example
+	public void shouldAddANodeAsTheHostAndPortHedgehogReads() {
+		hedgehog.answer("/node", 201, "");
+
+		client.addNode("127.0.0.1:47111");
+
+		assertEquals(List.of("POST"), hedgehog.methods());
+		assertEquals("/node", hedgehog.requests().get(0).getRawPath());
+		assertEquals(List.of("127.0.0.1:47111"), hedgehog.bodies());
+		assertTrue(hedgehog.contentTypes().get(0).startsWith("text/plain"), hedgehog.contentTypes().get(0));
+	}
+
+	/* Hedgehog has the node once it answers that it added it, that a peer already told it of the node, that the
+	   node is Hedgehog itself, or that it was given the node before. */
+	@Example
+	public void shouldTakeEveryAnswerThatLeavesHedgehogWithTheNode() {
+		for (final int status : List.of(201, 200, 304, 409)) {
+			hedgehog.answer("/node", status, "");
+			assertDoesNotThrow(() -> client.addNode("127.0.0.1:47111"), "Hedgehog answered " + status);
+		}
+	}
+
+	@Example
+	public void shouldReportANodeHedgehogWouldNotAdd() {
+		for (final int status : List.of(400, 401, 404, 500)) {
+			hedgehog.answer("/node", status, "");
+
+			final IllegalStateException thrown = assertThrows(IllegalStateException.class,
+				() -> client.addNode("127.0.0.1:47111")
+			);
+
+			assertTrue(thrown.getMessage().contains(Integer.toString(status)), thrown.getMessage());
+		}
 	}
 
 	@Example

@@ -56,6 +56,8 @@ class StubHedgehog implements AutoCloseable {
 	private final List<URI> requests = new CopyOnWriteArrayList<>();
 	private final List<String> authorizations = new CopyOnWriteArrayList<>();
 	private final List<String> methods = new CopyOnWriteArrayList<>();
+	private final List<String> bodies = new CopyOnWriteArrayList<>();
+	private final List<String> contentTypes = new CopyOnWriteArrayList<>();
 	private final AtomicInteger atOnce = new AtomicInteger();
 	private final AtomicInteger mostAtOnce = new AtomicInteger();
 	private final ExecutorService handlers = Executors.newCachedThreadPool(
@@ -153,6 +155,16 @@ class StubHedgehog implements AutoCloseable {
 		return methods;
 	}
 
+	/** The body of each request, in the order they came; empty where a request had none. */
+	List<String> bodies() {
+		return bodies;
+	}
+
+	/** The Content-Type header of each request, in the order they came; null where a request had none. */
+	List<String> contentTypes() {
+		return contentTypes;
+	}
+
 	URI uri() {
 		return URI.create(scheme + "://127.0.0.1:" + server.getAddress().getPort());
 	}
@@ -188,6 +200,8 @@ class StubHedgehog implements AutoCloseable {
 		requests.add(exchange.getRequestURI());
 		methods.add(exchange.getRequestMethod());
 		authorizations.add(exchange.getRequestHeaders().getFirst("Authorization"));
+		contentTypes.add(exchange.getRequestHeaders().getFirst("Content-Type"));
+		bodies.add(new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8));
 
 		final URI asked = exchange.getRequestURI();
 		final Answer answer = answers.getOrDefault(asked.getRawPath() + "?" + asked.getRawQuery(),

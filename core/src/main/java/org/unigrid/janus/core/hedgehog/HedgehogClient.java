@@ -39,6 +39,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
 import org.glassfish.jersey.client.ClientProperties;
@@ -56,6 +57,7 @@ public class HedgehogClient implements AutoCloseable {
 	private static final int BAD_REQUEST = 400;
 	private static final int NOT_FOUND = 404;
 	private static final int UNAVAILABLE = 503;
+	private static final Set<Integer> NODE_TAKEN = Set.of(200, 201, 304, 409);
 	private static final int TOKEN_BYTES = 32;
 	private static final SecureRandom RANDOM = new SecureRandom();
 	private static final GenericType<List<AddressTransaction>> TRANSACTIONS = new GenericType<>() {
@@ -192,6 +194,22 @@ public class HedgehogClient implements AutoCloseable {
 			return Optional.of(listed == null ? List.of() : listed.stream().filter(Objects::nonNull).toList());
 		} catch (HedgehogUnavailable | SnapshotMissing | IllegalArgumentException | IllegalStateException e) {
 			return Optional.empty();
+		}
+	}
+
+	/**
+	 * Gives Hedgehog a node to connect to, as host and port. Hedgehog has the node once it says it added it, that a
+	 * peer already told it of the node, that the node is Hedgehog itself, or that it was given the node before.
+	 */
+	public void addNode(final String address) {
+		final int status = ask(hedgehog.path("node"), request -> request.post(Entity.text(address)),
+			Response::getStatus
+		);
+
+		if (!NODE_TAKEN.contains(status)) {
+			throw new IllegalStateException("Hedgehog did not take the node " + address + "; it answered "
+				+ status
+			);
 		}
 	}
 
