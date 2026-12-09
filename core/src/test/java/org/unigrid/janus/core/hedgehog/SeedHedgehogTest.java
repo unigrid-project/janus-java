@@ -156,6 +156,27 @@ public class SeedHedgehogTest {
 	}
 
 	@Example
+	public void shouldStartAgainAfterAKillAtTheSamePortsAndInTheHomeItKept() throws IOException {
+		final Path stand = stand("seed");
+		final SeedHedgehog killed = start(FakeHedgehog.installAsLauncher(stand), "seed");
+		final String arguments = Files.readString(stand.resolve(FakeHedgehog.ARGUMENTS));
+
+		killed.kill();
+
+		try (SeedHedgehog seed = killed.again()) {
+			assertEquals(Optional.of("fake"), seed.client().version());
+			assertEquals(killed.address(), seed.address());
+			assertEquals(arguments, Files.readString(stand.resolve(FakeHedgehog.ARGUMENTS)));
+			assertEquals(List.of("started", "started"), Files.readAllLines(stand.resolve(FakeHedgehog.STARTS)));
+			assertEquals(home("seed").toAbsolutePath().resolve("seed.log"), seed.log());
+			assertTrue(Files.exists(seed.log()), "it logs in the home it kept");
+		}
+
+		assertTrue(gone(stand.resolve(FakeHedgehog.DAEMON_PID)));
+		assertFalse(Files.exists(home("seed")));
+	}
+
+	@Example
 	public void shouldFailWithTheEndOfItsLogWhenHedgehogStopsAsItStarts() throws IOException {
 		final Path stand = stand("seed");
 		final Path executable = FakeHedgehog.install(stand);

@@ -53,16 +53,18 @@ public final class SeedHedgehog implements AutoCloseable {
 	private static final Duration POLL = Duration.ofMillis(200);
 	private static final int LOG_TAIL = 40;
 
+	/* What a start is made of, kept so that a Hedgehog that was killed can be started again as it was. */
+	private record Setup(Path executable, Path home, Path ledger, int netPort, HedgehogLaunch launch) {
+	}
+
 	private final Process process;
 	private final HedgehogClient client;
-	private final Path home;
-	private final int netPort;
+	private final Setup setup;
 
-	private SeedHedgehog(final Process process, final HedgehogClient client, final Path home, final int netPort) {
+	private SeedHedgehog(final Process process, final HedgehogClient client, final Setup setup) {
 		this.process = process;
 		this.client = client;
-		this.home = home;
-		this.netPort = netPort;
+		this.setup = setup;
 	}
 
 	/**
@@ -85,40 +87,52 @@ public final class SeedHedgehog implements AutoCloseable {
 			"--network-keys=" + networkKeys
 		);
 		final Map<String, String> environment = HedgehogLaunch.homeEnvironment(root, System.getProperty("os.name"));
-		final HedgehogLaunch launch = new HedgehogLaunch(restPort, arguments, environment, List.of(),
-			root.resolve(LOG), timeout
-		);
-		final HedgehogClient client = new HedgehogClient(launch.base());
+
+		return start(new Setup(executable, root, ledger, netPort, new HedgehogLaunch(restPort, arguments,
+			environment, List.of(), root.resolve(LOG), timeout
+		)));
+	}
+
+	private static SeedHedgehog start(final Setup setup) {
+		final HedgehogClient client = new HedgehogClient(setup.launch().base());
 		final Process process;
 
 		try {
-			process = launched(executable, launch, client.token(), root, ledger);
+			process = launched(setup, client.token());
 		} catch (RuntimeException e) {
 			client.close();
 			throw e;
 		}
 
-		return new SeedHedgehog(process, client, root, netPort).answering(timeout);
+		return new SeedHedgehog(process, client, setup).answering(setup.launch().startTimeout());
 	}
 
 	/* The ledger is in place before Hedgehog starts, since without one it sets out to download the real one. */
-	private static Process launched(final Path executable, final HedgehogLaunch launch, final String token,
-		final Path home, final Path ledger) {
-
-		final ProcessBuilder daemon = new ProcessBuilder(HedgehogService.command(executable, launch));
+	private static Process launched(final Setup setup, final String token) {
+		final HedgehogLaunch launch = setup.launch();
+		final ProcessBuilder daemon = new ProcessBuilder(HedgehogService.command(setup.executable(), launch));
 
 		launch.addTo(daemon.environment());
 		daemon.environment().put(TOKEN_VARIABLE, token);
 
 		try {
-			final Path data = Files.createDirectories(home.resolve(DATA_FOLDER));
+			final Path data = Files.createDirectories(setup.home().resolve(DATA_FOLDER));
 
-			Files.copy(ledger, data.resolve(LEDGER), StandardCopyOption.REPLACE_EXISTING);
+			Files.copy(setup.ledger(), data.resolve(LEDGER), StandardCopyOption.REPLACE_EXISTING);
 			return daemon.redirectErrorStream(true)
 				.redirectOutput(ProcessBuilder.Redirect.appendTo(launch.logFile().toFile())).start();
 		} catch (IOException e) {
-			throw new UncheckedIOException("Hedgehog could not be started from " + executable, e);
+			throw new UncheckedIOException("Hedgehog could not be started from " + setup.executable(), e);
 		}
+	}
+
+	/**
+	 * Starts Hedgehog again after it was killed, at the same ports and in the home it kept, and returns it once it
+	 * answers; it fails as a start does. This one is done with then, and only the one returned is to be closed.
+	 */
+	public SeedHedgehog again() {
+		client.close();
+		return start(setup);
 	}
 
 	public HedgehogClient client() {
@@ -127,7 +141,12 @@ public final class SeedHedgehog implements AutoCloseable {
 
 	/** Where other Hedgehogs reach this one, as host and port. */
 	public String address() {
-		return LOOPBACK + ":" + netPort;
+		return LOOPBACK + ":" + setup.netPort();
+	}
+
+	/** The file all that Hedgehog prints goes to, through every start in its home. */
+	public Path log() {
+		return setup.launch().logFile();
 	}
 
 	public void join(final SeedHedgehog other) {
@@ -155,7 +174,7 @@ public final class SeedHedgehog implements AutoCloseable {
 
 		end(tree);
 		client.close();
-		delete(home);
+		delete(setup.home());
 	}
 
 	/* A start that fails leaves nothing behind, so the end of its log goes into the failure before its home goes. */
@@ -189,7 +208,7 @@ public final class SeedHedgehog implements AutoCloseable {
 
 	private String logTail() {
 		try {
-			final List<String> lines = new String(Files.readAllBytes(home.resolve(LOG)), StandardCharsets.UTF_8)
+			final List<String> lines = new String(Files.readAllBytes(log()), StandardCharsets.UTF_8)
 				.lines().toList();
 
 			return "; the end of its log:\n"
