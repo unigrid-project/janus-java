@@ -30,10 +30,8 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 import java.util.regex.Pattern;
-import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
-import org.unigrid.janus.core.Release;
 import org.unigrid.janus.core.legacy.LegacyWallet;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -72,14 +70,10 @@ public class MockBootstrapTest {
 		assertTrue(verifier.verify(Arrays.copyOfRange(bytes, content + SIGNATURE_HEADER, bytes.length)));
 	}
 
-	/* Hedgehog itself is the judge of the format; it is on a developer's computer once Janus has run there. */
+	/* Hedgehog itself is the judge of the format, so the release Janus is made for reads it. */
 	@Test
 	public void shouldBeReadAsASignedLedgerByHedgehog() throws Exception {
-		final Path hedgehog = Path.of(System.getProperty("user.home"), ".janus", "hedgehog",
-			new Release().hedgehogVersion().orElseThrow(), "hedgehog");
-
-		Assumptions.assumeTrue(Files.isExecutable(hedgehog), "No Hedgehog at " + hedgehog);
-
+		final Path hedgehog = PinnedHedgehog.executable();
 		final KeyPair keys = MockBootstrap.keys();
 		final Path file = folder.resolve("bootstrap.dat");
 		final String address = address();
@@ -103,12 +97,17 @@ public class MockBootstrapTest {
 		return LegacyWallet.addresses(wallet).first();
 	}
 
-	private static String run(final List<String> options, final String... command) throws Exception {
+	/* Hedgehog unpacks what it runs on into its data home, which is kept in the test's folder. */
+	private String run(final List<String> options, final String... command) throws Exception {
 		final List<String> line = new ArrayList<>(options);
 
 		line.addAll(List.of(command));
 
-		final Process process = new ProcessBuilder(line).redirectErrorStream(true).start();
+		final ProcessBuilder hedgehog = new ProcessBuilder(line).redirectErrorStream(true);
+
+		hedgehog.environment().putAll(HedgehogLaunch.homeEnvironment(folder, System.getProperty("os.name")));
+
+		final Process process = hedgehog.start();
 		final String output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
 
 		assertTrue(process.waitFor(SECONDS, TimeUnit.SECONDS), "Hedgehog did not finish");
