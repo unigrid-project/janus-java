@@ -192,7 +192,7 @@ public class InstalledNetworkIT {
 
 		Files.copy(wallet, backup);
 		new ChosenWallet(home.resolve(".janus").resolve("wallet")).remember(backup);
-		Files.copy(ledger, Files.createDirectories(home.resolve(SeedHedgehog.DATA_FOLDER)).resolve("bootstrap.dat"));
+		Files.copy(ledger, Files.createDirectories(SeedHedgehog.dataFolder(home)).resolve("bootstrap.dat"));
 
 		settings.put("user.home", home.toString());
 		settings.put(HedgehogLocation.PROPERTY, PinnedHedgehog.executable().toString());

@@ -37,12 +37,6 @@ import java.util.stream.Stream;
  * downloading one. It keeps all its files, its log among them, in a home that goes when it is closed.
  */
 public final class SeedHedgehog implements AutoCloseable {
-	/**
-	 * The folder under its home that Hedgehog keeps its data in, the ledger among it, as it does on Linux. Like the
-	 * home environment for macOS and Windows, the folder there is expected to be settled by running Hedgehog there.
-	 */
-	public static final String DATA_FOLDER = "hedgehog";
-
 	private static final String LOOPBACK = "127.0.0.1";
 	private static final String TOKEN_VARIABLE = "HEDGEHOG_REST_TOKEN";
 	private static final String LEDGER = "bootstrap.dat";
@@ -116,7 +110,7 @@ public final class SeedHedgehog implements AutoCloseable {
 		daemon.environment().put(TOKEN_VARIABLE, token);
 
 		try {
-			final Path data = Files.createDirectories(setup.home().resolve(DATA_FOLDER));
+			final Path data = Files.createDirectories(dataFolder(setup.home()));
 
 			Files.copy(setup.ledger(), data.resolve(LEDGER), StandardCopyOption.REPLACE_EXISTING);
 			return daemon.redirectErrorStream(true)
@@ -124,6 +118,11 @@ public final class SeedHedgehog implements AutoCloseable {
 		} catch (IOException e) {
 			throw new UncheckedIOException("Hedgehog could not be started from " + setup.executable(), e);
 		}
+	}
+
+	/** The folder Hedgehog on this computer keeps its data in, the ledger among it, when it is given this home. */
+	public static Path dataFolder(final Path home) {
+		return HedgehogLaunch.dataFolder(home, System.getProperty("os.name"));
 	}
 
 	/**

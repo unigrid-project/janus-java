@@ -90,7 +90,7 @@ public class SeedHedgehogTest {
 				+ " --no-seeds --network-keys=" + KEYS,
 				Files.readString(stand.resolve(FakeHedgehog.ARGUMENTS))
 			);
-			assertArrayEquals(LEDGER, Files.readAllBytes(home("seed").resolve(SeedHedgehog.DATA_FOLDER)
+			assertArrayEquals(LEDGER, Files.readAllBytes(SeedHedgehog.dataFolder(home("seed"))
 				.resolve("bootstrap.dat"))
 			);
 
@@ -149,7 +149,7 @@ public class SeedHedgehogTest {
 			assertTrue(gone(stand.resolve(FakeHedgehog.DAEMON_PID)));
 			assertEquals(Optional.empty(), seed.client().version());
 			assertEquals(List.of(), seed.peers());
-			assertTrue(Files.exists(home("seed").resolve(SeedHedgehog.DATA_FOLDER).resolve("bootstrap.dat")));
+			assertTrue(Files.exists(SeedHedgehog.dataFolder(home("seed")).resolve("bootstrap.dat")));
 		}
 
 		assertFalse(Files.exists(home("seed")));

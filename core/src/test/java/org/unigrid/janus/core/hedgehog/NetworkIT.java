@@ -173,7 +173,7 @@ public class NetworkIT {
 		final Path home = Files.createDirectories(folder.resolve(name));
 		final Properties settings = new Properties();
 
-		Files.copy(ledger, Files.createDirectories(home.resolve(SeedHedgehog.DATA_FOLDER)).resolve("bootstrap.dat"));
+		Files.copy(ledger, Files.createDirectories(SeedHedgehog.dataFolder(home)).resolve("bootstrap.dat"));
 		settings.setProperty("os.name", System.getProperty("os.name"));
 		settings.setProperty("user.home", home.toString());
 		settings.setProperty(HedgehogLaunch.REST_PORT, Integer.toString(restPort));
