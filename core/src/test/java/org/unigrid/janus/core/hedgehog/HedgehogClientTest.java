@@ -375,6 +375,21 @@ public class HedgehogClientTest {
 	}
 
 	@Example
+	public void shouldAskAHedgehogOnThisComputerAtAnyPort() {
+		hedgehog.answer("/version", 202, "{\"version\":\"0.0.9\",\"protocols\":[]}");
+
+		try (HedgehogClient atItsPort = new HedgehogClient(hedgehog.uri())) {
+			assertEquals(Optional.of("0.0.9"), atItsPort.version());
+		}
+
+		final IllegalArgumentException thrown = assertThrows(IllegalArgumentException.class,
+			() -> new HedgehogClient(URI.create("https://hedgehog.example.org:47200"))
+		);
+
+		assertTrue(thrown.getMessage().contains("hedgehog.example.org"), thrown.getMessage());
+	}
+
+	@Example
 	public void shouldAskTheHedgehogOnThisComputerByDefault() {
 		assertEquals(URI.create("https://127.0.0.1:52884"), HedgehogClient.LOCAL);
 		new HedgehogClient().close();

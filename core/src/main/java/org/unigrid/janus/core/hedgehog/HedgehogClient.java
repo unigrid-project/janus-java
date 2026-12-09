@@ -104,7 +104,12 @@ public class HedgehogClient implements AutoCloseable {
 	private final WebTarget hedgehog;
 
 	public HedgehogClient() {
-		this(LOCAL, TIMEOUT);
+		this(LOCAL);
+	}
+
+	/** A client for the Hedgehog at this address, which has to be on this computer. */
+	public HedgehogClient(final URI base) {
+		this(base, TIMEOUT);
 	}
 
 	HedgehogClient(final URI base, final Duration timeout) {
