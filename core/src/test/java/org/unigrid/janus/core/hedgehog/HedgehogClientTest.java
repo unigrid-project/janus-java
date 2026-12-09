@@ -289,6 +289,48 @@ public class HedgehogClientTest {
 		assertFalse(client.connected());
 	}
 
+	@Example
+	public void shouldNotReachTheNetworkThroughAnEmptyListOfPeers() {
+		hedgehog.answer("/node", 200, "[]");
+
+		assertFalse(client.connected());
+	}
+
+	@Example
+	public void shouldNotReachTheNetworkWhenHedgehogListsNothing() {
+		hedgehog.answer("/node", 200, "null");
+
+		assertFalse(client.connected());
+	}
+
+	@Example
+	public void shouldNotReachTheNetworkThroughAPeerThatIsNothing() {
+		hedgehog.answer("/node", 200, "[null]");
+
+		assertFalse(client.connected());
+	}
+
+	@Example
+	public void shouldStillReachTheNetworkWhenAPeerBesideItIsNothing() {
+		hedgehog.answer("/node", 200, peers("null", peer("true", 1_250_000)));
+
+		assertTrue(client.connected());
+	}
+
+	@Example
+	public void shouldNotReachTheNetworkWhenHedgehogAnswersSomethingUnreadable() {
+		hedgehog.answer("/node", 200, "[{\"connected\":");
+
+		assertFalse(client.connected());
+	}
+
+	@Example
+	public void shouldNotReachTheNetworkWhenNothingListens() throws IOException {
+		try (HedgehogClient nowhere = new HedgehogClient(nothingListening(), Duration.ofSeconds(2))) {
+			assertFalse(nowhere.connected());
+		}
+	}
+
 	private static String peers(final String... peers) {
 		return "[" + String.join(",", peers) + "]";
 	}

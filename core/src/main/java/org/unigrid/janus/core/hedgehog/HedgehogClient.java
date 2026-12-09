@@ -37,6 +37,7 @@ import java.time.Duration;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Function;
@@ -179,13 +180,16 @@ public class HedgehogClient implements AutoCloseable {
 
 	/**
 	 * Whether Hedgehog reaches the network: some peer is connected, as a newer Hedgehog says of each one, or
-	 * failing that some peer has answered a ping. No peers, or no answer from Hedgehog, means it does not.
+	 * failing that some peer has answered a ping. No peers, or no answer from Hedgehog, means it does not. A
+	 * list given as null counts as no peers, and a peer given as null is passed over.
 	 */
 	public boolean connected() {
 		try {
-			final List<Peer> peers = ask(hedgehog.path("node"), response -> response.getStatus() == NO_CONTENT
+			final List<Peer> listed = ask(hedgehog.path("node"), response -> response.getStatus() == NO_CONTENT
 				? List.<Peer>of() : read(response, answer -> answer.readEntity(PEERS))
 			);
+			final List<Peer> peers = listed == null ? List.of()
+				: listed.stream().filter(Objects::nonNull).toList();
 
 			if (peers.stream().anyMatch(peer -> peer.connected() != null)) {
 				return peers.stream().anyMatch(peer -> Boolean.TRUE.equals(peer.connected()));
