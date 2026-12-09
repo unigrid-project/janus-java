@@ -28,8 +28,10 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardOpenOption;
 import java.security.GeneralSecurityException;
+import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.CountDownLatch;
+import java.util.stream.Collectors;
 
 /**
  * Plays Hedgehog's command line for the service tests: {@code daemon --restport=N} serves the REST calls
@@ -37,8 +39,8 @@ import java.util.concurrent.CountDownLatch;
  * to do: a ledger appears when the test writes one, and while the test keeps a downloading file the daemon
  * says it is downloading, with the progress the file holds. With a silent file it stays alive and answers
  * nothing, with a tls file it serves over TLS, and the arguments it was started with are kept in a file of
- * their own, as is its environment but for its token. The nodes it is given are kept one to a line, unless a
- * node-refused file makes it turn every node away.
+ * their own, as is its environment but for its token. The nodes it is given are kept one to a line and listed
+ * as its connected peers, unless a node-refused file makes it turn every node away.
  */
 public final class FakeHedgehog {
 	static final String LEDGER = "ledger";
@@ -193,6 +195,11 @@ public final class FakeHedgehog {
 			}
 		}));
 		server.createContext("/node", withToken(exchange -> {
+			if ("GET".equals(exchange.getRequestMethod())) {
+				answer(exchange, 200, peers(home));
+				return;
+			}
+
 			final String node = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
 
 			if (Files.exists(home.resolve(NODE_REFUSED))) {
@@ -251,6 +258,14 @@ public final class FakeHedgehog {
 				out.write(bytes);
 			}
 		}
+	}
+
+	private static String peers(final Path home) throws IOException {
+		final Path nodes = home.resolve(NODES);
+		final List<String> given = Files.exists(nodes) ? Files.readAllLines(nodes) : List.of();
+
+		return given.stream().map(node -> "{\"address\":\"" + node + "\",\"connected\":true,\"nsPing\":0}")
+			.collect(Collectors.joining(",", "[", "]"));
 	}
 
 	private static String status(final Path home) throws IOException {

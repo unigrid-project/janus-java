@@ -263,7 +263,7 @@ public class HedgehogService {
 	 * launcher alone would leave Hedgehog behind. The children are taken first, while they can still be
 	 * found through their parent.
 	 */
-	private static void destroyAll(final Process process) {
+	static void destroyAll(final Process process) {
 		final List<ProcessHandle> children = process.descendants().toList();
 
 		process.destroyForcibly();
