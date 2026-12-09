@@ -44,6 +44,7 @@ public final class SeedHedgehog implements AutoCloseable {
 	private static final Duration START_TIMEOUT = Duration.ofSeconds(60);
 	private static final Duration STOP_TIMEOUT = Duration.ofSeconds(5);
 	private static final Duration END_TIMEOUT = Duration.ofSeconds(10);
+	private static final Duration REMOVE_TIMEOUT = Duration.ofSeconds(10);
 	private static final Duration POLL = Duration.ofMillis(200);
 	private static final int LOG_TAIL = 40;
 
@@ -163,7 +164,10 @@ public final class SeedHedgehog implements AutoCloseable {
 		end(tree());
 	}
 
-	/** Asks Hedgehog to stop, ends whatever of it is left, and removes its home. */
+	/**
+	 * Asks Hedgehog to stop, ends whatever of it is left, and removes its home; a home that cannot be removed fails
+	 * with an IllegalStateException that names what is left of it.
+	 */
 	@Override
 	public void close() {
 		final List<ProcessHandle> tree = tree();
@@ -174,7 +178,7 @@ public final class SeedHedgehog implements AutoCloseable {
 
 		end(tree);
 		client.close();
-		delete(setup.home());
+		remove(setup.home(), tree);
 	}
 
 	/* A start that fails leaves nothing behind, so the end of its log goes into the failure before its home goes. */
@@ -183,7 +187,12 @@ public final class SeedHedgehog implements AutoCloseable {
 			awaitAnswer(timeout);
 			return this;
 		} catch (RuntimeException e) {
-			close();
+			try {
+				close();
+			} catch (RuntimeException left) {
+				e.addSuppressed(left);
+			}
+
 			throw e;
 		}
 	}
@@ -203,6 +212,43 @@ public final class SeedHedgehog implements AutoCloseable {
 			}
 
 			pause();
+		}
+	}
+
+	/*
+	 * Windows keeps a file while anything has it open, such as a process that is still going away or a scanner that
+	 * reads what was written, so the home is tried again for a while before what is left of it goes into a failure.
+	 */
+	private static void remove(final Path home, final List<ProcessHandle> tree) {
+		final Instant deadline = Instant.now().plus(REMOVE_TIMEOUT);
+
+		while (!removed(home)) {
+			if (Instant.now().isAfter(deadline)) {
+				throw new IllegalStateException("The home of Hedgehog could not be removed within "
+					+ REMOVE_TIMEOUT.toSeconds() + " seconds; left in it: " + left(home)
+					+ "; its processes still running: "
+					+ tree.stream().filter(ProcessHandle::isAlive).map(ProcessHandle::pid).toList()
+				);
+			}
+
+			pause();
+		}
+	}
+
+	private static boolean removed(final Path folder) {
+		try (Stream<Path> paths = Files.walk(folder)) {
+			paths.sorted(Comparator.reverseOrder()).forEach(path -> path.toFile().delete());
+			return Files.notExists(folder);
+		} catch (IOException | UncheckedIOException e) {
+			return Files.notExists(folder);
+		}
+	}
+
+	private static List<Path> left(final Path folder) {
+		try (Stream<Path> paths = Files.walk(folder)) {
+			return paths.toList();
+		} catch (IOException | UncheckedIOException e) {
+			return List.of(folder);
 		}
 	}
 
@@ -250,17 +296,7 @@ public final class SeedHedgehog implements AutoCloseable {
 			Thread.sleep(POLL);
 		} catch (InterruptedException e) {
 			Thread.currentThread().interrupt();
-			throw new HedgehogUnavailable("The test was interrupted while Hedgehog started", e);
-		}
-	}
-
-	private static void delete(final Path folder) {
-		if (Files.exists(folder)) {
-			try (Stream<Path> paths = Files.walk(folder)) {
-				paths.sorted(Comparator.reverseOrder()).forEach(path -> path.toFile().delete());
-			} catch (IOException e) {
-				throw new UncheckedIOException(e);
-			}
+			throw new HedgehogUnavailable("The test was interrupted while it waited on Hedgehog", e);
 		}
 	}
 }

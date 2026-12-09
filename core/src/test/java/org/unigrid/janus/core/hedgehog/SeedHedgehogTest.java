@@ -16,7 +16,11 @@
 
 package org.unigrid.janus.core.hedgehog;
 
+import java.io.Closeable;
+import java.io.FileInputStream;
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -24,6 +28,9 @@ import java.time.Duration;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executor;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.stream.Stream;
 import net.jqwik.api.Example;
@@ -137,6 +144,60 @@ public class SeedHedgehogTest {
 
 		assertTrue(gone(stand.resolve(FakeHedgehog.DAEMON_PID)), "the Hedgehog its launcher runs is ended too");
 		assertFalse(Files.exists(home("seed")));
+	}
+
+	/*
+	 * A file is held the way a process that is still going away holds one on Windows: there it is kept while it is
+	 * open, and elsewhere while its folder takes no change.
+	 */
+	private static Closeable held(final Path file) throws IOException {
+		final Path parent = Files.createDirectories(file.getParent());
+		final InputStream open = new FileInputStream(Files.writeString(file, "held").toFile());
+
+		parent.toFile().setWritable(false);
+		return () -> {
+			parent.toFile().setWritable(true);
+			open.close();
+		};
+	}
+
+	@Example
+	public void shouldRemoveTheHomeOnceItsFilesAreLetGoWhenClosed() throws IOException {
+		final Path stand = stand("seed");
+		final SeedHedgehog seed = start(FakeHedgehog.installAsLauncher(stand), "seed");
+		final Closeable held = held(home("seed").resolve("held").resolve("file"));
+		final Executor inASecond = CompletableFuture.delayedExecutor(1, TimeUnit.SECONDS);
+
+		try {
+			CompletableFuture.runAsync(() -> letGo(held), inASecond);
+			seed.close();
+		} finally {
+			held.close();
+		}
+
+		assertFalse(Files.exists(home("seed")));
+	}
+
+	@Example
+	public void shouldNameWhatIsLeftOfAHomeThatCannotBeRemovedWhenClosed() throws IOException {
+		final Path stand = stand("seed");
+		final SeedHedgehog seed = start(FakeHedgehog.installAsLauncher(stand), "seed");
+		final Path file = home("seed").resolve("held").resolve("file");
+
+		try (Closeable held = held(file)) {
+			final IllegalStateException failure = assertThrows(IllegalStateException.class, seed::close);
+
+			assertTrue(failure.getMessage().contains(file.toString()), failure.getMessage());
+			assertTrue(gone(stand.resolve(FakeHedgehog.DAEMON_PID)), "Hedgehog is ended all the same");
+		}
+	}
+
+	private static void letGo(final Closeable held) {
+		try {
+			held.close();
+		} catch (IOException e) {
+			throw new UncheckedIOException(e);
+		}
 	}
 
 	@Example
