@@ -59,6 +59,8 @@ public class HedgehogClient implements AutoCloseable {
 	private static final SecureRandom RANDOM = new SecureRandom();
 	private static final GenericType<List<AddressTransaction>> TRANSACTIONS = new GenericType<>() {
 	};
+	private static final GenericType<List<Peer>> PEERS = new GenericType<>() {
+	};
 
 	/** The part of Hedgehog's version answer Janus reads. */
 	public record Version(String version) {
@@ -84,6 +86,13 @@ public class HedgehogClient implements AutoCloseable {
 	}
 
 	public record MintData(Map<String, BigDecimal> mints) {
+	}
+
+	/**
+	 * The part of a node in Hedgehog's peer list Janus reads. A newer Hedgehog says whether the node is
+	 * connected; an older one only gives the nanoseconds its last ping took, kept even after the node drops.
+	 */
+	public record Peer(Boolean connected, long nsPing) {
 	}
 
 	private final String token = newToken();
@@ -165,6 +174,26 @@ public class HedgehogClient implements AutoCloseable {
 			));
 		} catch (HedgehogUnavailable | SnapshotMissing | IllegalArgumentException | IllegalStateException e) {
 			return Optional.empty();
+		}
+	}
+
+	/**
+	 * Whether Hedgehog reaches the network: some peer is connected, as a newer Hedgehog says of each one, or
+	 * failing that some peer has answered a ping. No peers, or no answer from Hedgehog, means it does not.
+	 */
+	public boolean connected() {
+		try {
+			final List<Peer> peers = ask(hedgehog.path("node"), response -> response.getStatus() == NO_CONTENT
+				? List.<Peer>of() : read(response, answer -> answer.readEntity(PEERS))
+			);
+
+			if (peers.stream().anyMatch(peer -> peer.connected() != null)) {
+				return peers.stream().anyMatch(peer -> Boolean.TRUE.equals(peer.connected()));
+			}
+
+			return peers.stream().anyMatch(peer -> peer.nsPing() > 0);
+		} catch (HedgehogUnavailable | SnapshotMissing | IllegalArgumentException | IllegalStateException e) {
+			return false;
 		}
 	}
 
