@@ -839,8 +839,9 @@ main:has(> .app) {
 	}
 }
 
-/* A narrow window has no room for the tabs at their full width beside the chips, which they would push off it. */
-@media (max-width: 1140px) {
+/* The tabs at their full width and both chips in words fit on one line only from about 1350px on. Any narrower,
+   and the tabs would squeeze the ledger chip onto two lines or push the chips off, so they all close up. */
+@media (max-width: 1379px) {
 	.app__nav {
 		gap: 2px;
 		padding-inline: 18px;
@@ -867,8 +868,8 @@ main:has(> .app) {
 	}
 }
 
-/* Narrower than the window opens, the words of the network chip would squeeze the ledger chip onto more than
-   two lines, so it keeps only its dot. Its state is still read out, and given on hover. */
+/* Narrower than the window opens, the network chip keeps only its dot, which leaves the ledger chip room for
+   at most two lines down to the narrowest window. Its state is still read out, and given on hover. */
 @media (max-width: 1239px) {
 	.app__chip--network {
 		padding: 8px;
