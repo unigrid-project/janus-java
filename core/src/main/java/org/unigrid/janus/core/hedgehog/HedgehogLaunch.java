@@ -1,0 +1,167 @@
+/*
+    The Janus Wallet
+    Copyright © 2021-2026 Stiftelsen The Unigrid Foundation
+
+    This program is free software: you can redistribute it and/or modify it under the terms of the
+    addended GNU Affero General Public License as published by the Free Software Foundation, version 3
+    of the License (see COPYING and COPYING.addendum).
+
+    This program is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without
+    even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
+    GNU Affero General Public License for more details.
+
+    You should have received an addended copy of the GNU Affero General Public License with this program.
+    If not, see <http://www.gnu.org/licenses/> and <https://github.com/unigrid-project/janus-java>.
+ */
+
+package org.unigrid.janus.core.hedgehog;
+
+import java.net.URI;
+import java.nio.file.InvalidPathException;
+import java.nio.file.Path;
+import java.time.Duration;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.OptionalLong;
+import java.util.Properties;
+
+/**
+ * How Janus starts Hedgehog: the port its REST interface answers on, the arguments it gets after that port, what
+ * goes into its environment, the nodes it is told of once it answers, where it logs and how long it has to answer.
+ * Unless it is told otherwise, Janus starts Hedgehog the way it always has.
+ */
+public record HedgehogLaunch(int restPort, List<String> arguments, Map<String, String> environment,
+	List<String> nodes, Path logFile, Duration startTimeout) {
+
+	public static final String REST_PORT = "janus.hedgehog.rest-port";
+	public static final String ARGUMENTS = "janus.hedgehog.arguments";
+	public static final String NETWORK_KEYS = "janus.hedgehog.network-keys";
+	public static final String NODES = "janus.hedgehog.nodes";
+	public static final String LOG = "janus.hedgehog.log";
+	public static final String START_TIMEOUT = "janus.hedgehog.start-timeout";
+
+	private static final Duration STANDARD_START_TIMEOUT = Duration.ofSeconds(30);
+	private static final int HIGHEST_PORT = 65535;
+
+	public HedgehogLaunch {
+		arguments = List.copyOf(arguments);
+		environment = Map.copyOf(environment);
+		nodes = List.copyOf(nodes);
+	}
+
+	/** Hedgehog as Janus has always started it. */
+	public static HedgehogLaunch standard() {
+		return standard(System.getProperty("user.home"));
+	}
+
+	private static HedgehogLaunch standard(final String userHome) {
+		return new HedgehogLaunch(HedgehogClient.LOCAL.getPort(), List.of(), Map.of(), List.of(),
+			Path.of(userHome, ".janus", "hedgehog.log"), STANDARD_START_TIMEOUT
+		);
+	}
+
+	/**
+	 * The settings these properties give, and the standard ones for everything they leave out. Lists are separated
+	 * by commas, so no argument can hold one; the network keys, which do, have a property of their own and come
+	 * before the other arguments. A setting that is given but cannot be used is refused, naming its property.
+	 */
+	public static HedgehogLaunch fromProperties(final Properties properties) {
+		final HedgehogLaunch standard = standard(properties.getProperty("user.home"));
+		final String networkKeys = properties.getProperty(NETWORK_KEYS);
+		final List<String> arguments = new ArrayList<>();
+		final List<String> nodes = setting(properties, NODES).map(value -> list(NODES, value)).orElse(List.of());
+
+		if (networkKeys != null) {
+			arguments.add("--network-keys=" + networkKeys);
+		}
+
+		arguments.addAll(setting(properties, ARGUMENTS).map(value -> list(ARGUMENTS, value)).orElse(List.of()));
+		nodes.forEach(HedgehogLaunch::checkNode);
+
+		return new HedgehogLaunch(
+			setting(properties, REST_PORT).map(value -> port(REST_PORT, value)).orElse(standard.restPort()),
+			arguments,
+			Map.of(),
+			nodes,
+			setting(properties, LOG).map(value -> path(LOG, value)).orElse(standard.logFile()),
+			setting(properties, START_TIMEOUT).map(HedgehogLaunch::seconds).orElse(standard.startTimeout())
+		);
+	}
+
+	/** Where Hedgehog's REST interface answers, which is always on this computer. */
+	public URI base() {
+		return URI.create("https://127.0.0.1:" + restPort);
+	}
+
+	private static Optional<String> setting(final Properties properties, final String property) {
+		final Optional<String> value = Optional.ofNullable(properties.getProperty(property)).map(String::strip);
+
+		if (value.filter(String::isEmpty).isPresent()) {
+			throw new IllegalArgumentException(property + " is given but empty");
+		}
+
+		return value;
+	}
+
+	private static List<String> list(final String property, final String value) {
+		final List<String> items = Arrays.stream(value.split(",", -1)).map(String::strip).toList();
+
+		if (items.contains("")) {
+			throw new IllegalArgumentException(property + " holds an empty item: " + value);
+		}
+
+		return items;
+	}
+
+	private static int port(final String property, final String value) {
+		final long port = number(value).orElse(0);
+
+		if (port < 1 || port > HIGHEST_PORT) {
+			throw new IllegalArgumentException(property + " holds " + value + ", which is no port");
+		}
+
+		return (int) port;
+	}
+
+	private static void checkNode(final String node) {
+		final int colon = node.lastIndexOf(':');
+
+		if (colon <= 0) {
+			throw new IllegalArgumentException(NODES + " holds " + node + ", which is no host and port");
+		}
+
+		port(NODES, node.substring(colon + 1));
+	}
+
+	private static Path path(final String property, final String value) {
+		try {
+			return Path.of(value);
+		} catch (InvalidPathException e) {
+			throw new IllegalArgumentException(property + " holds " + value + ", which is no path", e);
+		}
+	}
+
+	private static Duration seconds(final String value) {
+		final long seconds = number(value).orElse(0);
+
+		if (seconds < 1) {
+			throw new IllegalArgumentException(START_TIMEOUT + " holds " + value
+				+ ", which is no number of seconds"
+			);
+		}
+
+		return Duration.ofSeconds(seconds);
+	}
+
+	/* Something that is no whole number counts as none, and is refused along with the numbers that are no use. */
+	private static OptionalLong number(final String value) {
+		try {
+			return OptionalLong.of(Long.parseLong(value));
+		} catch (NumberFormatException e) {
+			return OptionalLong.empty();
+		}
+	}
+}
