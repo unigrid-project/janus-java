@@ -29,7 +29,6 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
@@ -53,7 +52,6 @@ import org.unigrid.oriel.window.BrowserWindow;
  */
 final class RunningJanus implements AutoCloseable {
 	private static final int PORT = 9333;
-	private static final String USER_HOME = "user.home";
 	private static final Duration START = Duration.ofMinutes(3);
 	private static final Duration STOP = Duration.ofMinutes(1);
 	private static final Duration POLL = Duration.ofSeconds(1);
@@ -88,9 +86,8 @@ final class RunningJanus implements AutoCloseable {
 
 	/**
 	 * Starts the launcher with its window open to debugging on this port and with these Java properties, which Janus
-	 * reads as it starts. A user.home among them is made the home of the process in its environment as well: the
-	 * browser engine finds the folder it keeps its data in through the environment, not through Java, and lets only
-	 * one engine at a time use that folder.
+	 * reads as it starts. A user.home among them is where Janus keeps its files and its browser engine its data. The
+	 * engine lets only one window at a time use that data, so windows that run together each need a home of their own.
 	 */
 	static RunningJanus start(final Path launcher, final String networkKeys, final Path log,
 		final List<Path> hedgehog, final int debuggingPort, final Map<String, String> properties)
@@ -102,10 +99,6 @@ final class RunningJanus implements AutoCloseable {
 
 		builder.environment().put("JAVA_TOOL_OPTIONS", "-D" + BrowserWindow.DEBUGGING_PORT + "=" + debuggingPort
 			+ " -D" + HedgehogLaunch.NETWORK_KEYS + "=" + networkKeys + options(properties));
-
-		if (properties.containsKey(USER_HOME)) {
-			builder.environment().putAll(homeEnvironment(properties.get(USER_HOME)));
-		}
 
 		final Process process = builder.start();
 		final Path threads = log.resolveSibling(log.getFileName() + ".threads");
@@ -138,19 +131,6 @@ final class RunningJanus implements AutoCloseable {
 	private static String options(final Map<String, String> properties) {
 		return properties.entrySet().stream().map(property -> " -D" + property.getKey() + "=\"" + property.getValue()
 			+ "\"").collect(Collectors.joining());
-	}
-
-	/* The engine keeps its data under the configuration folder of the home on Linux, under the home macOS's own
-	   frameworks are given on macOS, and under the per-user folders on Windows. Windows finds those through the
-	   profile and fails for one that is missing, so they are made where it has them under the home. */
-	private static Map<String, String> homeEnvironment(final String home) throws IOException {
-		final Path appData = Path.of(home, "AppData");
-
-		return Map.of("HOME", home, "XDG_CONFIG_HOME", Path.of(home, ".config").toString(),
-			"CFFIXED_USER_HOME", home, "USERPROFILE", home,
-			"APPDATA", Files.createDirectories(appData.resolve("Roaming")).toString(),
-			"LOCALAPPDATA", Files.createDirectories(appData.resolve("Local")).toString()
-		);
 	}
 
 	Page page() {
