@@ -16,6 +16,7 @@
 
 package org.unigrid.janus.desktop;
 
+import com.microsoft.playwright.Page;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
@@ -101,6 +102,43 @@ public class InstalledNetworkIT {
 	private static final Duration WALLETS_SHOWN = Duration.ofMinutes(1);
 	private static final Duration MINTS_SHOWN = Duration.ofMinutes(3);
 
+	/*
+	 * Notes in a page when it asks for new mints or to be drawn again and what it is told, and when it is hidden or
+	 * shown, as a browser runs the timers of a page that is hidden less often. Only the latest notes are kept. A note
+	 * of an ask without one of its answer is an ask that never ended, after which the page asks no more.
+	 */
+	private static final String WATCH = """
+		(() => {
+			if (window.notes) {
+				return;
+			}
+
+			window.notes = [];
+
+			const note = what => {
+				window.notes.push(new Date().toISOString() + " " + what);
+				window.notes.splice(0, window.notes.length - 40);
+			};
+			const path = event => event.detail.pathInfo?.requestPath ?? "";
+			const watched = event => path(event).includes("/action/wallet-");
+			const told = event => !path(event).endsWith("wallet-refresh") ? ""
+				: event.detail.xhr.responseText.includes("wallet-status") ? ", something new"
+				: ", nothing new";
+			const shown = () => note("the page is " + document.visibilityState);
+
+			document.addEventListener("htmx:beforeRequest", event => watched(event)
+				&& note("asked " + path(event)));
+			document.addEventListener("htmx:afterRequest", event => watched(event)
+				&& note("was told " + event.detail.xhr.status + " for " + path(event) + told(event)));
+			document.addEventListener("visibilitychange", shown);
+			shown();
+		})()""";
+
+	private static final String NOTES = """
+		() => (window.notes ?? ["nothing, as the page was not watched"]).concat(new Date().toISOString()
+			+ " the page is " + document.visibilityState
+			+ (document.hasFocus() ? " with" : " without") + " the focus").join("\\n")""";
+
 	/* What a dashboard shows: its total and the line on what awaits a mint, which is gone while nothing does. */
 	private record Funds(String total, String awaiting) {
 	}
@@ -130,6 +168,15 @@ public class InstalledNetworkIT {
 			try (HedgehogClient client = janus.hedgehog(restPort)) {
 				return "its own Hedgehog lists " + client.peers().map(Object::toString)
 					.orElse("nothing, as it does not answer") + "\nand holds the mints " + mints(client);
+			}
+		}
+
+		/* What the page noted of its asks for new mints and whether it was shown, and how it stands now. */
+		String notes() {
+			try {
+				return String.valueOf(janus.page().evaluate(NOTES));
+			} catch (RuntimeException e) {
+				return "nothing, as the page cannot tell: " + e.getMessage();
 			}
 		}
 
@@ -286,9 +333,22 @@ public class InstalledNetworkIT {
 		settings.put(HedgehogLaunch.LOG, hedgehogLog.toString());
 		settings.put(HedgehogLaunch.START_TIMEOUT, Long.toString(HEDGEHOG_START.toSeconds()));
 
-		return new Window(name, RunningJanus.start(launcher, networkKeys, folder.resolve(JANUS_LOG), List.of(home),
-			debuggingPort, settings
-		), folder, hedgehogLog, restPort, unminted, minted);
+		final RunningJanus janus = RunningJanus.start(launcher, networkKeys, folder.resolve(JANUS_LOG),
+			List.of(home), debuggingPort, settings
+		);
+
+		watch(name, janus.page());
+		return new Window(name, janus, folder, hedgehogLog, restPort, unminted, minted);
+	}
+
+	/* Each document the page loads is watched, the one it shows already among them; one that cannot be is tested. */
+	private static void watch(final String name, final Page page) {
+		try {
+			page.addInitScript(WATCH);
+			page.evaluate(WATCH);
+		} catch (RuntimeException e) {
+			System.out.println("The page of " + name + " could not be watched: " + e.getMessage());
+		}
 	}
 
 	/*
@@ -314,7 +374,8 @@ public class InstalledNetworkIT {
 
 	/*
 	 * What each seed lists as its nodes and mints, and what each window shows, along with the end of each Hedgehog's
-	 * log, what the Hedgehog of each window lists and holds, and the end of the log of the window's Janus.
+	 * log, what the Hedgehog of each window lists and holds, the end of the log of the window's Janus, and what the
+	 * page of the window noted.
 	 */
 	private String network() {
 		final Stream<String> seeds = Stream.of(first, second).map(seed -> "seed " + seed.address() + " lists "
@@ -325,6 +386,7 @@ public class InstalledNetworkIT {
 			+ (window.pill().isEmpty() ? "no pill" : window.pill()) + " and " + window.funds()
 			+ "\nthe end of its Hedgehog's log:\n" + tail(window.hedgehogLog()) + "\n" + window.hedgehog()
 			+ "\nthe end of its Janus's log:\n" + tail(window.evidence().resolve(JANUS_LOG))
+			+ "\nwhat its page noted:\n" + window.notes()
 		);
 
 		return Stream.concat(seeds, shown)
