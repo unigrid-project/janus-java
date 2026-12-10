@@ -43,7 +43,6 @@ public class HedgehogService {
 	private static final Duration STALL_TIMEOUT = Duration.ofMinutes(5);
 	private static final Duration POLL = Duration.ofMillis(200);
 	private static final Duration STOP_TIMEOUT = Duration.ofSeconds(5);
-	private static final String TOKEN_VARIABLE = "HEDGEHOG_REST_TOKEN";
 
 	private final HedgehogLocation location;
 	private final HedgehogInstaller installer;
@@ -69,7 +68,14 @@ public class HedgehogService {
 	HedgehogService(final HedgehogLocation location, final HedgehogInstaller installer,
 		final HedgehogLaunch settings) {
 
-		this(location, installer, new HedgehogClient(settings.base()), settings, STALL_TIMEOUT);
+		this(location, installer, settings, System.getenv());
+	}
+
+	/* Of the environment Janus is started with, only the token is read, which Hedgehog is then started with. */
+	HedgehogService(final HedgehogLocation location, final HedgehogInstaller installer,
+		final HedgehogLaunch settings, final Map<String, String> environment) {
+
+		this(location, installer, HedgehogClient.of(settings.base(), environment), settings, STALL_TIMEOUT);
 	}
 
 	HedgehogService(final HedgehogLocation location, final HedgehogInstaller installer, final HedgehogClient client,
@@ -195,7 +201,7 @@ public class HedgehogService {
 		final ProcessBuilder daemon = new ProcessBuilder(command(executable, settings));
 
 		settings.addTo(daemon.environment());
-		daemon.environment().put(TOKEN_VARIABLE, client.token());
+		daemon.environment().put(HedgehogClient.TOKEN_VARIABLE, client.token());
 
 		try {
 			HedgehogLaunch.makeFolders(settings.environment());

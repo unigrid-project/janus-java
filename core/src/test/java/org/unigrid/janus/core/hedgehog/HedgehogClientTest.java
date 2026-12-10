@@ -23,6 +23,7 @@ import java.net.URI;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import net.jqwik.api.Example;
@@ -425,6 +426,31 @@ public class HedgehogClientTest {
 	@Example
 	public void shouldUseATokenTooLongToGuess() {
 		assertTrue(client.token().length() >= 32, client.token());
+	}
+
+	@Example
+	public void shouldAskWithTheTokenTheEnvironmentGives() {
+		hedgehog.answer("/version", 202, "{\"version\":\"0.0.9\",\"protocols\":[]}");
+
+		try (HedgehogClient given = HedgehogClient.of(hedgehog.uri(),
+			Map.of(HedgehogClient.TOKEN_VARIABLE, "given"))) {
+
+			given.version();
+		}
+
+		assertEquals(List.of("Bearer given"), hedgehog.authorizations());
+	}
+
+	@Example
+	public void shouldUseATokenOfItsOwnWhenTheEnvironmentGivesNone() {
+		final Map<String, String> blankToken = Map.of(HedgehogClient.TOKEN_VARIABLE, " ");
+
+		try (HedgehogClient unset = HedgehogClient.of(hedgehog.uri(), Map.of());
+			HedgehogClient blank = HedgehogClient.of(hedgehog.uri(), blankToken)) {
+
+			assertTrue(unset.token().length() >= 32, unset.token());
+			assertTrue(blank.token().length() >= 32, blank.token());
+		}
 	}
 
 	@Example

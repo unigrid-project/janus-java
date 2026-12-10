@@ -51,6 +51,9 @@ import javax.net.ssl.X509TrustManager;
 public class HedgehogClient implements AutoCloseable {
 	public static final URI LOCAL = URI.create("https://127.0.0.1:52884");
 
+	/** The variable of the environment that Hedgehog takes the token it answers to from. */
+	public static final String TOKEN_VARIABLE = "HEDGEHOG_REST_TOKEN";
+
 	private static final String LOOPBACK = "127.0.0.1";
 	private static final Duration TIMEOUT = Duration.ofSeconds(10);
 	private static final int NO_CONTENT = 204;
@@ -99,7 +102,7 @@ public class HedgehogClient implements AutoCloseable {
 	public record Peer(String address, Boolean connected, long nsPing) {
 	}
 
-	private final String token = newToken();
+	private final String token;
 	private final Client client;
 	private final WebTarget hedgehog;
 
@@ -112,11 +115,27 @@ public class HedgehogClient implements AutoCloseable {
 		this(base, TIMEOUT);
 	}
 
+	/**
+	 * A client for the Hedgehog at this address that asks with the token this environment holds, where Hedgehog
+	 * takes its own from too, so that whoever started Janus with one can ask the Hedgehog it starts. Without one the
+	 * client has a token of its own.
+	 */
+	public static HedgehogClient of(final URI base, final Map<String, String> environment) {
+		final String given = environment.get(TOKEN_VARIABLE);
+
+		return new HedgehogClient(base, TIMEOUT, given == null || given.isBlank() ? newToken() : given);
+	}
+
 	HedgehogClient(final URI base, final Duration timeout) {
+		this(base, timeout, newToken());
+	}
+
+	private HedgehogClient(final URI base, final Duration timeout, final String token) {
 		if (!LOOPBACK.equals(base.getHost())) {
 			throw new IllegalArgumentException("Hedgehog is only ever asked on this computer, never at " + base);
 		}
 
+		this.token = token;
 		client = ClientBuilder.newBuilder().sslContext(trustingContext())
 			.hostnameVerifier((host, _) -> LOOPBACK.equals(host))
 			.property(ClientProperties.FOLLOW_REDIRECTS, false)

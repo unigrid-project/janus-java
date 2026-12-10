@@ -209,11 +209,18 @@ public class HedgehogServiceTest {
 
 	/* Started the way Janus starts it, over TLS at the port of the settings rather than with a client of the test. */
 	private HedgehogService launching(final HedgehogLaunch launch) throws IOException {
+		return launching(launch, Map.of());
+	}
+
+	/* Janus as it is started with this environment, of which it reads nothing but the token. */
+	private HedgehogService launching(final HedgehogLaunch launch, final Map<String, String> environment)
+		throws IOException {
+
 		final Path script = FakeHedgehog.install(home);
 
 		Files.createFile(home.resolve(FakeHedgehog.TLS));
 		service = new HedgehogService(new HedgehogLocation(script.toString(), null, "", "Linux",
-			Releases.unpinned(home)), new HedgehogInstaller(Releases.unpinned(home)), launch
+			Releases.unpinned(home)), new HedgehogInstaller(Releases.unpinned(home)), launch, environment
 		);
 		return service;
 	}
@@ -625,6 +632,21 @@ public class HedgehogServiceTest {
 		launching(settings(List.of(), Map.of("HEDGEHOG_REST_TOKEN", "guessed"), List.of())).prepare();
 
 		assertEquals(Phase.READY, settle(service).phase(), service.state().reason());
+	}
+
+	/* Hedgehog takes its token from the environment, so whoever starts Janus with one can ask its Hedgehog too. */
+	@Example
+	public void shouldStartHedgehogWithTheTokenJanusIsStartedWith() throws IOException {
+		final HedgehogLaunch launch = settings(List.of(), Map.of(), List.of());
+		final Map<String, String> given = Map.of(HedgehogClient.TOKEN_VARIABLE, "given");
+
+		Files.writeString(home.resolve(FakeHedgehog.LEDGER), "SIGNED");
+		launching(launch, given).prepare();
+		assertEquals(Phase.READY, settle(service).phase(), service.state().reason());
+
+		try (HedgehogClient other = HedgehogClient.of(launch.base(), given)) {
+			assertTrue(other.version().isPresent());
+		}
 	}
 
 	@Example
