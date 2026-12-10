@@ -38,6 +38,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 public class MockBootstrapTest {
+	private static final int TIP_HEIGHT_OFFSET = 48;
 	private static final int TRANSACTION_COUNT_OFFSET = 64;
 	private static final int TRANSACTION_TABLE_OFFSET = 104;
 	private static final int TRANSACTION_ID = 32;
@@ -69,6 +70,19 @@ public class MockBootstrapTest {
 		verifier.initVerify(keys.getPublic());
 		verifier.update(MessageDigest.getInstance("SHA-512").digest(Arrays.copyOf(bytes, content)));
 		assertTrue(verifier.verify(Arrays.copyOfRange(bytes, content + SIGNATURE_HEADER, bytes.length)));
+	}
+
+	/* Only a mint above the tip is still to come on a chain that never moves past it, so tests mint around it. */
+	@Test
+	public void shouldEndTheChainAtTheHighestHeightOfItsHistory() throws Exception {
+		final Path file = folder.resolve("bootstrap.dat");
+
+		MockBootstrap.write(file, address(), MockBootstrap.HISTORY, MockBootstrap.keys());
+
+		assertEquals(List.of(9, 0), List.of(MockBootstrap.tip(MockBootstrap.HISTORY), MockBootstrap.tip(List.of())));
+		assertEquals(MockBootstrap.tip(MockBootstrap.HISTORY),
+			ByteBuffer.wrap(Files.readAllBytes(file)).getInt(TIP_HEIGHT_OFFSET)
+		);
 	}
 
 	/* Hedgehog itself is the judge of the format, so the release Janus is made for reads it. */

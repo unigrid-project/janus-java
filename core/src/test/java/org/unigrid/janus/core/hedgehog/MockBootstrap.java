@@ -105,10 +105,15 @@ public final class MockBootstrap {
 		return point.getAffineX().toString(HEX) + point.getAffineY().toString(HEX);
 	}
 
+	/** The height the chain of these entries ends at, which Hedgehog takes for the current one, as it never moves. */
+	public static int tip(final List<Entry> entries) {
+		return entries.stream().mapToInt(Entry::height).max().orElse(0);
+	}
+
 	public static void write(final Path file, final String address, final List<Entry> entries, final KeyPair keys)
 		throws IOException, GeneralSecurityException {
 
-		final int tip = entries.stream().mapToInt(Entry::height).max().orElse(0);
+		final int tip = tip(entries);
 		final long balance = entries.stream().mapToLong(Entry::satoshis).sum();
 		final int blockTimes = HEADER + ADDRESS_RECORD;
 		final int entryTable = blockTimes + (tip + 1) * Integer.BYTES;
