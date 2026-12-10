@@ -69,9 +69,10 @@ public class WalletLedger {
 
 	private final HedgehogClient client;
 	private final ZoneId zone;
-	private final ExecutorService worker = Executors.newSingleThreadExecutor(this::reader);
+	private final ExecutorService worker = Executors.newSingleThreadExecutor(
+		Thread.ofPlatform().name("wallet-ledger").daemon().factory()
+	);
 
-	private volatile Thread thread;
 	private volatile LedgerState state = LedgerState.IDLE;
 	private Future<?> reading = CompletableFuture.completedFuture(null);
 	private int generation;
@@ -108,35 +109,11 @@ public class WalletLedger {
 	 * that has changed. What was read stays in place until the new read has succeeded.
 	 */
 	public synchronized void refresh(final Path wallet) {
-		if (state.phase() != Phase.LOADED) {
-			return;
-		}
+		if (state.phase() == Phase.LOADED && reading.isDone()) {
+			final int read = generation;
+			final Promised before = promised;
 
-		if (!reading.isDone()) {
-			logWhereTheReadIs();
-			return;
-		}
-
-		final int read = generation;
-		final Promised before = promised;
-
-		reading = worker.submit(() -> readAgain(wallet, before, read));
-	}
-
-	private Thread reader(final Runnable work) {
-		thread = Thread.ofPlatform().name("wallet-ledger").daemon().unstarted(work);
-		return thread;
-	}
-
-	/* A read that never ends would leave the wallet as it is for good, so where it stands is worth knowing. */
-	private void logWhereTheReadIs() {
-		final Thread busy = thread;
-
-		if (busy != null) {
-			final Throwable where = new Throwable("Where the read is");
-
-			where.setStackTrace(busy.getStackTrace());
-			log.info("The last read of the wallet is still under way", where);
+			reading = worker.submit(() -> readAgain(wallet, before, read));
 		}
 	}
 
@@ -159,20 +136,9 @@ public class WalletLedger {
 
 	/* A read that fails is left for the next time, as the wallet on screen is still as good as it was. */
 	private void readAgain(Path wallet, Promised before, int read) {
-		final long asked = System.nanoTime();
-
 		try {
-			final List<Mint> now = client.mints();
-			final boolean outdated = before.isOutdatedBy(now);
-
-			log.info("Hedgehog listed {} mints after {} ms, new ones for this wallet: {}", now.size(),
-				(System.nanoTime() - asked) / 1_000_000, outdated
-			);
-
-			if (outdated) {
+			if (before.isOutdatedBy(client.mints())) {
 				final Outcome outcome = attempt(wallet, UNTRACKED);
-
-				log.info("Read the wallet again: {}, kept: {}", outcome.state().phase(), read == generation);
 
 				if (outcome.state().phase() == Phase.LOADED) {
 					settle(read, outcome);
@@ -180,9 +146,6 @@ public class WalletLedger {
 			}
 		} catch (RuntimeException e) {
 			log.warn("The mint spork could not be read again", e);
-		} catch (Error e) {
-			log.error("The mint spork could not be read again", e);
-			throw e;
 		}
 	}
 

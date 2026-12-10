@@ -83,7 +83,7 @@ public class InstalledNetworkIT {
 		+ "abandon abandon about";
 	private static final Duration POLL = Duration.ofSeconds(5);
 	private static final String JANUS_LOG = "janus.log";
-	private static final int LOG_TAIL = 400;
+	private static final int LOG_TAIL = 100;
 	private static final int SCRYPT_COST = 16;
 
 	/* The chain of the mocked ledger never moves past its tip, so a legacy mint above it is due and one at it never. */
