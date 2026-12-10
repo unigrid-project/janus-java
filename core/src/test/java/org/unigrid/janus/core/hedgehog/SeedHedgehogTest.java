@@ -239,6 +239,42 @@ public class SeedHedgehogTest {
 	}
 
 	@Example
+	public void shouldStopWhenAskedAndStartAgainInTheHomeItKept() throws IOException {
+		final Path stand = stand("seed");
+		final SeedHedgehog stopped = start(FakeHedgehog.installAsLauncher(stand), "seed");
+
+		stopped.stop();
+
+		assertTrue(gone(stand.resolve(FakeHedgehog.DAEMON_PID)));
+		assertEquals(Optional.empty(), stopped.client().version());
+		assertTrue(Files.exists(SeedHedgehog.dataFolder(home("seed")).resolve("bootstrap.dat")));
+
+		try (SeedHedgehog seed = stopped.again()) {
+			assertEquals(Optional.of("fake"), seed.client().version());
+			assertEquals(List.of("started", "started"), Files.readAllLines(stand.resolve(FakeHedgehog.STARTS)));
+		}
+
+		assertFalse(Files.exists(home("seed")));
+	}
+
+	@Example
+	public void shouldEndAndFailAHedgehogThatWillNotStopWhenAsked() throws IOException {
+		final Path stand = stand("seed");
+
+		Files.createFile(stand.resolve(FakeHedgehog.STOP_REFUSED));
+
+		try (SeedHedgehog seed = start(FakeHedgehog.installAsLauncher(stand), "seed")) {
+			final IllegalStateException failure = assertThrows(IllegalStateException.class, seed::stop);
+
+			assertTrue(failure.getMessage().startsWith("Hedgehog did not stop when asked"),
+				failure.getMessage()
+			);
+			assertTrue(gone(stand.resolve(FakeHedgehog.DAEMON_PID)), "it is ended all the same");
+			assertTrue(Files.exists(SeedHedgehog.dataFolder(home("seed")).resolve("bootstrap.dat")));
+		}
+	}
+
+	@Example
 	public void shouldFailWithTheEndOfItsLogWhenHedgehogStopsAsItStarts() throws IOException {
 		final Path stand = stand("seed");
 		final Path executable = FakeHedgehog.install(stand);

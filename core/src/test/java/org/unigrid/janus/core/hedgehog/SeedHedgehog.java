@@ -43,6 +43,7 @@ public final class SeedHedgehog implements AutoCloseable {
 	private static final String LOG = "seed.log";
 	private static final Duration START_TIMEOUT = Duration.ofSeconds(60);
 	private static final Duration STOP_TIMEOUT = Duration.ofSeconds(5);
+	private static final Duration QUIT_TIMEOUT = Duration.ofSeconds(30);
 	private static final Duration END_TIMEOUT = Duration.ofSeconds(10);
 	private static final Duration REMOVE_TIMEOUT = Duration.ofSeconds(10);
 	private static final Duration POLL = Duration.ofMillis(200);
@@ -128,8 +129,8 @@ public final class SeedHedgehog implements AutoCloseable {
 	}
 
 	/**
-	 * Starts Hedgehog again after it was killed, at the same ports and in the home it kept, and returns it once it
-	 * answers; it fails as a start does. This one is done with then, and only the one returned is to be closed.
+	 * Starts Hedgehog again after it was killed or stopped, at the same ports and in the home it kept, and returns it
+	 * once it answers; it fails as a start does. This one is done with then, and only the one returned is to be closed.
 	 */
 	public SeedHedgehog again() {
 		client.close();
@@ -171,6 +172,29 @@ public final class SeedHedgehog implements AutoCloseable {
 	/** Ends Hedgehog without asking, the way a computer that goes away would, and keeps its home to start again in. */
 	public void kill() {
 		end(tree());
+	}
+
+	/**
+	 * Asks Hedgehog to stop, the way its operator would, and keeps its home to start again in once it has ended. One
+	 * that does not take the request or is still running after half a minute is ended without asking and fails with
+	 * an IllegalStateException, as what it keeps is then not what a stop leaves.
+	 */
+	public void stop() {
+		final List<ProcessHandle> tree = tree();
+
+		if (stopAsked()) {
+			awaitExit(tree, QUIT_TIMEOUT);
+		}
+
+		final boolean running = tree.stream().anyMatch(ProcessHandle::isAlive);
+
+		end(tree);
+
+		if (running) {
+			throw new IllegalStateException("Hedgehog did not stop when asked within " + QUIT_TIMEOUT.toSeconds()
+				+ " seconds" + logTail()
+			);
+		}
 	}
 
 	/**
