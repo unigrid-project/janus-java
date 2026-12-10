@@ -17,23 +17,41 @@
 package org.unigrid.janus.core.hedgehog;
 
 import java.math.BigInteger;
+import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Locale;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-/** The command lines the board signs with. */
+/** The command lines the board signs with, and how they are run, played by a small Java program of the test's own. */
 public class BoardTest {
 	private static final String EVM = "0x9858EfFD232B4033E47d90003D41EC34EcaEda94";
 	private static final String LEGACY = "HQPjfHhSHs2rt97BrdGjT1BdL3Yg43yhXe";
 	private static final String DIGEST = "ab".repeat(64);
+	private static final String KEY = "c0ffee";
 	private static final Path JAVA = Path.of(System.getProperty("java.home"), "bin",
 		System.getProperty("os.name").toLowerCase(Locale.ROOT).contains("win") ? "java.exe" : "java"
 	);
+
+	/* Says what it was given in its environment, takes its time and exits with the code it is told. */
+	private static final String CLI = """
+		class Cli {
+			public static void main(String[] args) throws InterruptedException {
+				System.getenv().forEach((name, value) -> System.out.println(name + "=" + value));
+				Thread.sleep(Long.parseLong(args[1]));
+				System.exit(Integer.parseInt(args[0]));
+			}
+		}
+		""";
+
+	@TempDir
+	private Path folder;
 
 	@Test
 	public void shouldGrantAPastTimeOnlyWhenToldItHasPassed() {
@@ -85,6 +103,16 @@ public class BoardTest {
 		assertTrue(Board.privateKey(MockBootstrap.keys()).matches("[0-9a-f]{130,131}"));
 	}
 
+	@Test
+	public void shouldTrustBothMembersAndSignTheLedgerWithTheFirst() throws Exception {
+		final Board board = Board.of(JAVA, folder);
+		final String[] keys = board.networkKeys().split(",");
+
+		assertEquals(2, keys.length);
+		assertEquals(MockBootstrap.publicKey(board.ledgerKeys()), keys[0]);
+		assertTrue(keys[1].matches("[0-9a-f]{262}") && !keys[1].equals(keys[0]));
+	}
+
 	/* The launcher writes its progress on the line of the first thing it says, so the digest is looked for anywhere. */
 	@Test
 	public void shouldTakeTheDigestOfTheLatestProposal() {
@@ -95,5 +123,40 @@ public class BoardTest {
 		assertTrue(assertThrows(IllegalStateException.class, () -> Board.digest("Accepted"))
 			.getMessage().contains("Accepted")
 		);
+	}
+
+	@Test
+	public void shouldRunInItsHomeWithTheKeyInItsEnvironment() throws Exception {
+		final String said = board(Duration.ofMinutes(1)).run(cli("0", "0"), KEY);
+
+		assertTrue(said.contains("HEDGEHOG_BOARD_KEY=" + KEY), said);
+		HedgehogLaunch.homeEnvironment(folder.resolve("board").toAbsolutePath(), System.getProperty("os.name"))
+			.forEach((name, value) -> assertTrue(said.contains(name + "=" + value), name + " in " + said));
+	}
+
+	@Test
+	public void shouldFailWithWhatItSaidWhenItExitsWithAnError() throws Exception {
+		final String failure = assertThrows(IllegalStateException.class,
+			() -> board(Duration.ofMinutes(1)).run(cli("2", "0"), KEY)
+		).getMessage();
+
+		assertTrue(failure.contains("exited with 2") && failure.contains("HEDGEHOG_BOARD_KEY=" + KEY), failure);
+	}
+
+	@Test
+	public void shouldEndACallThatDoesNotFinishInTime() throws Exception {
+		final String failure = assertThrows(IllegalStateException.class,
+			() -> board(Duration.ofSeconds(2)).run(cli("0", "600000"), KEY)
+		).getMessage();
+
+		assertTrue(failure.contains("did not finish within 2 seconds"), failure);
+	}
+
+	private Board board(final Duration timeout) throws Exception {
+		return new Board(JAVA, folder.resolve("board"), MockBootstrap.keys(), MockBootstrap.keys(), timeout);
+	}
+
+	private List<String> cli(final String exit, final String millis) throws Exception {
+		return List.of(JAVA.toString(), Files.writeString(folder.resolve("Cli.java"), CLI).toString(), exit, millis);
 	}
 }
