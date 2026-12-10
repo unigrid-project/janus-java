@@ -17,6 +17,7 @@
 package org.unigrid.janus.core.hedgehog;
 
 import java.io.IOException;
+import java.io.InputStream;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -25,6 +26,7 @@ import java.security.GeneralSecurityException;
 import java.security.SecureRandom;
 import java.time.Duration;
 import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -40,21 +42,27 @@ import net.jqwik.api.Example;
 import net.jqwik.api.lifecycle.AfterTry;
 import net.jqwik.api.lifecycle.BeforeTry;
 import org.unigrid.janus.core.evm.EvmWallet;
+import org.unigrid.janus.core.evm.EvmWalletStore;
 import org.unigrid.janus.core.evm.Mnemonic;
 import org.unigrid.janus.core.evm.SeedVault;
 import org.unigrid.janus.core.hedgehog.Board.Grant;
 import org.unigrid.janus.core.hedgehog.HedgehogClient.Peer;
 import org.unigrid.janus.core.hedgehog.HedgehogState.Phase;
+import org.unigrid.janus.core.wallet.LedgerState;
+import org.unigrid.janus.core.wallet.WalletAddress;
+import org.unigrid.janus.core.wallet.WalletFunds;
+import org.unigrid.janus.core.wallet.WalletLedger;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.fail;
 
 /**
  * Two seeds and two wallets of the real Hedgehog on the loopback address of this computer, the wallets started by
  * Janus with settings of their own that name both seeds. The network is built once, since each Hedgehog takes its
- * time to start and to connect. Its board mints to an EVM address and a legacy one, which every node holds; then it
- * is taken apart seed by seed: the wallets stay on it while one seed is left, lose it once both are gone and find it
- * again when a seed comes back. Whatever goes wrong is told along with the nodes and mints each Hedgehog lists and
- * the end of its log, so that a failure can be understood without running it again.
+ * time to start and to connect. Its board mints to an EVM wallet and a legacy one, which every node holds and Janus
+ * reads; then it is taken apart seed by seed: the wallets stay on it while one seed is left, lose it once both are
+ * gone and find it again when a seed comes back. Whatever goes wrong is told along with the nodes and mints each
+ * Hedgehog lists and the end of its log, so that a failure can be understood without running it again.
  */
 public class NetworkIT {
 	private static final String FIRST_ADDRESS = "HQPjfHhSHs2rt97BrdGjT1BdL3Yg43yhXe";
@@ -74,8 +82,9 @@ public class NetworkIT {
 	/* An address of neither wallet, minted to so that a spork signed again can be told from the one before it. */
 	private static final String OUTSIDER = "0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266";
 
-	/* A co-signed spork was on every node at the first look on Linux. */
+	/* A co-signed spork was on every node at the first look on Linux, and Janus read a wallet in under a second. */
 	private static final Duration MINTS_SPREAD = Duration.ofSeconds(30);
+	private static final Duration JANUS_READS = Duration.ofSeconds(20);
 
 	/*
 	 * About twice what each took on Linux: the seeds answered each other's pings 35 seconds after they joined, the
@@ -123,12 +132,15 @@ public class NetworkIT {
 	private Board board;
 	private Path ledger;
 	private String networkKeys;
+	private Path evmWallet;
 	private String evmAddress;
+	private Path legacyWallet;
 	private SeedHedgehog first;
 	private SeedHedgehog second;
 
+	/* The legacy wallet holds the address the ledger has a history for; the EVM wallet is read without its password. */
 	@BeforeTry
-	public void makeALedger() throws IOException, GeneralSecurityException {
+	public void makeALedgerAndTwoWallets() throws IOException, GeneralSecurityException {
 		executable = PinnedHedgehog.executable();
 		folder = Files.createTempDirectory("network");
 		board = Board.of(executable, folder.resolve("board"));
@@ -136,8 +148,17 @@ public class NetworkIT {
 		networkKeys = board.networkKeys();
 		MockBootstrap.write(ledger, FIRST_ADDRESS, MockBootstrap.HISTORY, board.ledgerKeys());
 
-		evmAddress = EvmWallet.create(Mnemonic.parse(PHRASE), "pw", new SeedVault(new SecureRandom(), SCRYPT_COST))
-			.addresses().getFirst();
+		final EvmWallet evm = EvmWallet.create(Mnemonic.parse(PHRASE), "pw", new SeedVault(new SecureRandom(),
+			SCRYPT_COST
+		));
+
+		evmWallet = new EvmWalletStore(folder.resolve("wallets")).save(evm);
+		evmAddress = evm.addresses().getFirst();
+		legacyWallet = folder.resolve("wallet.dat");
+
+		try (InputStream in = NetworkIT.class.getResourceAsStream("/org/unigrid/janus/core/legacy/wallet.dat")) {
+			Files.copy(in, legacyWallet);
+		}
 	}
 
 	/* Every Hedgehog is ended whatever happened, and their homes go with the folder that holds them. */
@@ -162,6 +183,7 @@ public class NetworkIT {
 		listTheWalletsOnTheSeeds(ready);
 		mintOnceASecondBoardKeyHasSigned();
 		countAMintSignedAgainOnce();
+		showTheMintsInJanus();
 		keepTheWalletsConnectedWhileOneSeedIsGone();
 		loseTheNetworkWhenBothSeedsAreGone();
 		reachAgainWhenASeedComesBack();
@@ -297,6 +319,45 @@ public class NetworkIT {
 
 	private Set<String> minted() {
 		return Set.of(mint(evmAddress, 0, "40"), mint(FIRST_ADDRESS, TIP + 1, "25"), mint(FIRST_ADDRESS, TIP, "7"));
+	}
+
+	/* What Janus makes of the mints at either wallet: the EVM wallet is owed them all, the legacy one on its history. */
+	private void showTheMintsInJanus() throws InterruptedException {
+		for (final Wallet wallet : wallets) {
+			final WalletFunds evm = funds(wallet, evmWallet);
+			final WalletAddress minted = evm.addresses().getFirst();
+			final WalletFunds legacy = funds(wallet, legacyWallet);
+
+			assertEquals(List.of("40", "40"), List.of(plain(evm.total()), plain(evm.awaitingMint())),
+				wallet.name() + " should show the EVM wallet's total and what awaits its mint"
+			);
+			assertEquals(evmAddress + " EVM FUNDED 40", minted.address() + " " + minted.kind() + " "
+				+ minted.standing() + " " + plain(minted.balance()), wallet.name() + " should fund it"
+			);
+			assertEquals(List.of(MINTED_BALANCE, "25", HISTORY_BALANCE), List.of(plain(legacy.total()),
+				plain(legacy.awaitingMint()), plain(legacy.historyNet())),
+				wallet.name() + " should show the legacy wallet's total, what awaits its mint and its past"
+			);
+		}
+	}
+
+	private WalletFunds funds(final Wallet wallet, final Path file) throws InterruptedException {
+		final WalletLedger janus = new WalletLedger(wallet.service().client(), ZoneOffset.UTC);
+		final String read = file.getFileName() + " at " + wallet.name();
+
+		try {
+			janus.load(file);
+			await(Since.now("Janus was asked for " + read), JANUS_READS, QUICK_POLL,
+				() -> janus.state().phase() != LedgerState.Phase.LOADING, "Janus read the wallet",
+				"Janus did not read the wallet"
+			);
+			expect(janus.state().phase() == LedgerState.Phase.LOADED, "Janus could not read " + read + ": "
+				+ janus.state().reason()
+			);
+			return janus.state().funds();
+		} finally {
+			janus.stop();
+		}
 	}
 
 	private void keepTheWalletsConnectedWhileOneSeedIsGone() throws InterruptedException {
