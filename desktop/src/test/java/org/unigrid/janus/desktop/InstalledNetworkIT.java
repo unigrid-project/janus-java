@@ -47,6 +47,7 @@ import org.unigrid.janus.core.evm.Mnemonic;
 import org.unigrid.janus.core.evm.SeedVault;
 import org.unigrid.janus.core.hedgehog.Board;
 import org.unigrid.janus.core.hedgehog.Board.Grant;
+import org.unigrid.janus.core.hedgehog.HedgehogClient;
 import org.unigrid.janus.core.hedgehog.HedgehogLaunch;
 import org.unigrid.janus.core.hedgehog.HedgehogLocation;
 import org.unigrid.janus.core.hedgehog.Loopback;
@@ -109,11 +110,11 @@ public class InstalledNetworkIT {
 	}
 
 	/*
-	 * A window as the test runs it: the installed Janus, the folder its evidence goes to, Hedgehog's log, and what
-	 * its dashboard is to show before the board mints and after.
+	 * A window as the test runs it: the installed Janus, the folder its evidence goes to, Hedgehog's log, the port
+	 * Hedgehog's REST interface answers on, and what its dashboard is to show before the board mints and after.
 	 */
-	private record Window(String name, RunningJanus janus, Path evidence, Path hedgehogLog, Funds unminted,
-		Funds minted) {
+	private record Window(String name, RunningJanus janus, Path evidence, Path hedgehogLog, int restPort,
+		Funds unminted, Funds minted) {
 
 		String pill() {
 			return text(PILL);
@@ -121,6 +122,14 @@ public class InstalledNetworkIT {
 
 		Funds funds() {
 			return new Funds(text(TOTAL).replaceAll("\\s", ""), text(AWAITING).replaceAll("\\s+", " ").strip());
+		}
+
+		/* The nodes the Hedgehog of the window lists and the mints it holds, where the window reads its funds. */
+		String hedgehog() {
+			try (HedgehogClient client = janus.hedgehog(restPort)) {
+				return "its own Hedgehog lists " + client.peers().map(Object::toString)
+					.orElse("nothing, as it does not answer") + "\nand holds the mints " + mints(client);
+			}
 		}
 
 		private String text(final String selector) {
@@ -278,7 +287,7 @@ public class InstalledNetworkIT {
 
 		return new Window(name, RunningJanus.start(launcher, networkKeys, folder.resolve("janus.log"), List.of(home),
 			debuggingPort, settings
-		), folder, hedgehogLog, unminted, minted);
+		), folder, hedgehogLog, restPort, unminted, minted);
 	}
 
 	/*
@@ -304,24 +313,25 @@ public class InstalledNetworkIT {
 
 	/*
 	 * What each seed lists as its nodes and mints, and what each window shows, along with the end of each Hedgehog's
-	 * log.
+	 * log, and what the Hedgehog of each window lists and holds.
 	 */
 	private String network() {
 		final Stream<String> seeds = Stream.of(first, second).map(seed -> "seed " + seed.address() + " lists "
-			+ seed.peers() + "\nholds the mints " + mints(seed) + "\nthe end of its log:\n" + tail(seed.log())
+			+ seed.peers() + "\nholds the mints " + mints(seed.client()) + "\nthe end of its log:\n"
+			+ tail(seed.log())
 		);
 		final Stream<String> shown = windows.stream().map(window -> window.name() + " shows "
 			+ (window.pill().isEmpty() ? "no pill" : window.pill()) + " and " + window.funds()
-			+ "\nthe end of its Hedgehog's log:\n" + tail(window.hedgehogLog())
+			+ "\nthe end of its Hedgehog's log:\n" + tail(window.hedgehogLog()) + "\n" + window.hedgehog()
 		);
 
 		return Stream.concat(seeds, shown)
 			.collect(Collectors.joining("\n", "\nWhat the network looked like:\n", ""));
 	}
 
-	private static String mints(final SeedHedgehog seed) {
+	private static String mints(final HedgehogClient client) {
 		try {
-			return seed.client().mints().toString();
+			return client.mints().toString();
 		} catch (RuntimeException e) {
 			return "it cannot tell, as " + e.getMessage();
 		}
