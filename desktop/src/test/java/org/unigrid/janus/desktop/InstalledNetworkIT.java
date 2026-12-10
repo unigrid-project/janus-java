@@ -81,6 +81,7 @@ public class InstalledNetworkIT {
 	private static final String ABANDON = "abandon abandon abandon abandon abandon abandon abandon abandon abandon "
 		+ "abandon abandon about";
 	private static final Duration POLL = Duration.ofSeconds(5);
+	private static final String JANUS_LOG = "janus.log";
 	private static final int LOG_TAIL = 20;
 	private static final int SCRYPT_COST = 16;
 
@@ -285,7 +286,7 @@ public class InstalledNetworkIT {
 		settings.put(HedgehogLaunch.LOG, hedgehogLog.toString());
 		settings.put(HedgehogLaunch.START_TIMEOUT, Long.toString(HEDGEHOG_START.toSeconds()));
 
-		return new Window(name, RunningJanus.start(launcher, networkKeys, folder.resolve("janus.log"), List.of(home),
+		return new Window(name, RunningJanus.start(launcher, networkKeys, folder.resolve(JANUS_LOG), List.of(home),
 			debuggingPort, settings
 		), folder, hedgehogLog, restPort, unminted, minted);
 	}
@@ -313,7 +314,7 @@ public class InstalledNetworkIT {
 
 	/*
 	 * What each seed lists as its nodes and mints, and what each window shows, along with the end of each Hedgehog's
-	 * log, and what the Hedgehog of each window lists and holds.
+	 * log, what the Hedgehog of each window lists and holds, and the end of the log of the window's Janus.
 	 */
 	private String network() {
 		final Stream<String> seeds = Stream.of(first, second).map(seed -> "seed " + seed.address() + " lists "
@@ -323,6 +324,7 @@ public class InstalledNetworkIT {
 		final Stream<String> shown = windows.stream().map(window -> window.name() + " shows "
 			+ (window.pill().isEmpty() ? "no pill" : window.pill()) + " and " + window.funds()
 			+ "\nthe end of its Hedgehog's log:\n" + tail(window.hedgehogLog()) + "\n" + window.hedgehog()
+			+ "\nthe end of its Janus's log:\n" + tail(window.evidence().resolve(JANUS_LOG))
 		);
 
 		return Stream.concat(seeds, shown)
