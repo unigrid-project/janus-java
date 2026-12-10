@@ -21,7 +21,6 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.GeneralSecurityException;
-import java.security.KeyPair;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -96,6 +95,7 @@ public class NetworkIT {
 	private final List<Wallet> wallets = new ArrayList<>();
 	private Path executable;
 	private Path folder;
+	private Board board;
 	private Path ledger;
 	private String networkKeys;
 	private SeedHedgehog first;
@@ -105,12 +105,10 @@ public class NetworkIT {
 	public void makeALedger() throws IOException, GeneralSecurityException {
 		executable = PinnedHedgehog.executable();
 		folder = Files.createTempDirectory("network");
-
-		final KeyPair keys = MockBootstrap.keys();
-
+		board = Board.of(executable, folder.resolve("board"));
 		ledger = folder.resolve("bootstrap.dat");
-		networkKeys = MockBootstrap.publicKey(keys);
-		MockBootstrap.write(ledger, FIRST_ADDRESS, MockBootstrap.HISTORY, keys);
+		networkKeys = board.networkKeys();
+		MockBootstrap.write(ledger, FIRST_ADDRESS, MockBootstrap.HISTORY, board.ledgerKeys());
 	}
 
 	/* Every Hedgehog is ended whatever happened, and their homes go with the folder that holds them. */
