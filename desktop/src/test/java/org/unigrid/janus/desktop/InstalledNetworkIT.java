@@ -21,7 +21,6 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.security.KeyPair;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -40,6 +39,7 @@ import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.api.extension.TestExecutionExceptionHandler;
 import org.junit.jupiter.api.io.TempDir;
 import org.unigrid.janus.core.ChosenWallet;
+import org.unigrid.janus.core.hedgehog.Board;
 import org.unigrid.janus.core.hedgehog.HedgehogLaunch;
 import org.unigrid.janus.core.hedgehog.HedgehogLocation;
 import org.unigrid.janus.core.hedgehog.Loopback;
@@ -103,6 +103,7 @@ public class InstalledNetworkIT {
 	private static Path launcher;
 	private static Path wallet;
 	private static Path ledger;
+	private static Board board;
 	private static String networkKeys;
 
 	private final List<Window> windows = new ArrayList<>();
@@ -115,11 +116,13 @@ public class InstalledNetworkIT {
 		throw failure;
 	};
 
-	/* The ledger holds the wallet's first address, so each window has a wallet to show while it waits. */
+	/*
+	 * The ledger holds the wallet's first address, so each window has a wallet to show while it waits, and is signed
+	 * by the first of two board keys the network trusts.
+	 */
 	@BeforeAll
 	static void installOverAMockedLedger() throws Exception {
-		final KeyPair keys = MockBootstrap.keys();
-
+		board = Board.of(PinnedHedgehog.executable(), scratch.resolve("board"));
 		Files.createDirectories(EVIDENCE);
 		wallet = scratch.resolve("wallet.dat");
 		ledger = scratch.resolve("bootstrap.dat");
@@ -128,8 +131,10 @@ public class InstalledNetworkIT {
 			Files.copy(in, wallet);
 		}
 
-		networkKeys = MockBootstrap.publicKey(keys);
-		MockBootstrap.write(ledger, LegacyWallet.addresses(wallet).first(), MockBootstrap.HISTORY, keys);
+		networkKeys = board.networkKeys();
+		MockBootstrap.write(ledger, LegacyWallet.addresses(wallet).first(), MockBootstrap.HISTORY,
+			board.ledgerKeys()
+		);
 		launcher = Installation.install(DIST, scratch, EVIDENCE);
 	}
 
