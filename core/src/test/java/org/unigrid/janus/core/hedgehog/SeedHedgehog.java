@@ -145,6 +145,15 @@ public final class SeedHedgehog implements AutoCloseable {
 		return LOOPBACK + ":" + setup.netPort();
 	}
 
+	/* Hedgehog's command line asks it at its REST port, with the token it was started with. */
+	int restPort() {
+		return setup.launch().restPort();
+	}
+
+	String token() {
+		return client.token();
+	}
+
 	/** The file all that Hedgehog prints goes to, through every start in its home. */
 	public Path log() {
 		return setup.launch().logFile();

@@ -93,6 +93,7 @@ public class SeedHedgehogTest {
 
 			assertEquals(Optional.of("fake"), seed.client().version());
 			assertEquals("127.0.0.1:" + ports[1], seed.address());
+			assertEquals(ports[0], seed.restPort());
 			assertEquals("daemon --restport=" + ports[0] + " --nethost=127.0.0.1 --netport=" + ports[1]
 				+ " --no-seeds --network-keys=" + KEYS,
 				Files.readString(stand.resolve(FakeHedgehog.ARGUMENTS))
