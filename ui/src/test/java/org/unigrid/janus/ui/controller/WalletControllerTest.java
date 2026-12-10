@@ -543,26 +543,34 @@ public class WalletControllerTest {
 		assertTrue(controller.onExport(Form.parse("path=" + home.resolve("missing/dir/h.csv"))).failed());
 	}
 
+	/* What a page sends with its ask: the mark of the funds it is showing. */
+	private boolean refresh(final String shown) {
+		return controller.onRefresh(Form.parse("shown=" + shown)).changed();
+	}
+
 	@Example
 	public void shouldAskForNoRefreshWithNoWalletChosen() {
-		assertFalse(controller.onRefresh().changed());
+		assertFalse(refresh("1"));
 	}
 
 	@Example
-	public void shouldAskForNoRefreshBeforeTheWalletIsDrawn() throws Exception {
+	public void shouldAskForNoRefreshOfAPageThatShowsNoFundsYet() throws Exception {
 		chooseTheFixture();
-		controller.onClickContinue();
 
-		assertFalse(controller.onRefresh().changed());
+		final AppView page = controller.onClickContinue();
+
+		assertEquals("", page.shown());
+		assertFalse(refresh(page.shown()));
+		assertFalse(controller.onRefresh(Form.parse("")).changed());
 	}
 
-	private boolean awaitRefresh() throws InterruptedException {
+	private boolean awaitRefresh(final String shown) throws InterruptedException {
 		final Instant deadline = Instant.now().plusSeconds(20);
 
 		while (Instant.now().isBefore(deadline)) {
 			Thread.sleep(25);
 
-			if (controller.onRefresh().changed()) {
+			if (refresh(shown)) {
 				return true;
 			}
 		}
@@ -570,23 +578,41 @@ public class WalletControllerTest {
 		return false;
 	}
 
+	private void mintToTheFirstAddress() {
+		stand.address(addresses.get(0), "1000", entry("aa", 1, "480", EntryKind.RECEIVED),
+			entry("bb", 2, "520", EntryKind.RECEIVED)
+		).mint(addresses.get(0), 3200000, "520");
+	}
+
 	@Example
 	public void shouldAskForAFreshScreenWhenTheMintsChangedAndNotOnceItIsDrawnAgain() throws Exception {
 		chooseTheFixture();
 		stand.address(addresses.get(0), "480", entry("aa", 1, "480", EntryKind.RECEIVED));
-		settle(controller.onClickContinue());
 
-		assertFalse(controller.onRefresh().changed());
+		final AppView page = settle(controller.onClickContinue());
 
-		stand.address(addresses.get(0), "1000", entry("aa", 1, "480", EntryKind.RECEIVED),
-			entry("bb", 2, "520", EntryKind.RECEIVED)
-		).mint(addresses.get(0), 3200000, "520");
+		assertFalse(refresh(page.shown()));
 
-		assertTrue(awaitRefresh());
+		mintToTheFirstAddress();
 
+		assertTrue(awaitRefresh(page.shown()));
+		assertFalse(refresh(controller.onPoll().shown()));
+	}
+
+	@Example
+	public void shouldTellEveryPageOfNewFundsAlsoAfterAnotherPageWasDrawnAgain() throws Exception {
+		chooseTheFixture();
+		stand.address(addresses.get(0), "480", entry("aa", 1, "480", EntryKind.RECEIVED));
+
+		final AppView first = settle(controller.onClickContinue());
+		final AppView second = controller.onPoll();
+
+		mintToTheFirstAddress();
+
+		assertTrue(awaitRefresh(first.shown()));
 		controller.onPoll();
 
-		assertFalse(controller.onRefresh().changed());
+		assertTrue(refresh(second.shown()));
 	}
 
 	@Example

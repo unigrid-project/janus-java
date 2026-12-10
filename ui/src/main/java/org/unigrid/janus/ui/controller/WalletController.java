@@ -108,7 +108,6 @@ public class WalletController {
 		AddressLines.Listing.EVERYTHING
 	);
 	private volatile String shown = "";
-	private volatile WalletFunds drawn;
 	private volatile Reach reach = Reach.UNKNOWN;
 
 	@Inject
@@ -161,12 +160,16 @@ public class WalletController {
 		return app();
 	}
 
-	/* Asked for every so often by the page. The screen is drawn again only once there is something new to show. */
+	/*
+	 * Asked for every so often by the page, which sends the mark of the funds it shows. The screen is drawn again
+	 * only once there are others. Every page says what it shows itself, as more than one may be looking.
+	 */
 	@Action("wallet-refresh")
-	public RefreshView onRefresh() {
+	public RefreshView onRefresh(final Form form) {
 		final Optional<Path> wallet = chosen.remembered();
+		final String shownFunds = form.get("shown");
 
-		if (wallet.isEmpty() || drawn == null) {
+		if (wallet.isEmpty() || shownFunds == null || shownFunds.isEmpty()) {
 			return new RefreshView(false);
 		}
 
@@ -174,7 +177,12 @@ public class WalletController {
 
 		final WalletFunds funds = ledger.state().funds();
 
-		return new RefreshView(funds != null && funds != drawn);
+		return new RefreshView(funds != null && !mark(funds).equals(shownFunds));
+	}
+
+	/* A read of the wallet gives funds of their own, so which ones they are tells them apart. */
+	private static String mark(final WalletFunds funds) {
+		return Integer.toHexString(System.identityHashCode(funds));
 	}
 
 	/*
@@ -361,15 +369,13 @@ public class WalletController {
 		if (read.phase() == LedgerState.Phase.LOADED) {
 			final WalletFunds funds = read.funds();
 
-			drawn = funds;
-
 			final View screen = switch (tab) {
 				case DASHBOARD -> dashboard(funds);
 				case ACTIVITY -> activity(funds);
 				case ADDRESSES -> AddressLines.of(funds, listing.get());
 			};
 
-			return new AppView(tab, chip(funds), network, false, arriving(screen), screen);
+			return new AppView(tab, chip(funds), network, false, arriving(screen), screen, mark(funds));
 		}
 
 		final String failure = service.phase() == HedgehogState.Phase.FAILED ? service.reason()

@@ -22,14 +22,22 @@ import org.unigrid.oriel.server.action.View;
  * The wallet's own window: its tabs, the state of the ledger and of the network, and the screen being
  * shown. It is drawn and swapped as a whole, so the tabs always agree with the screen. While the ledger is
  * being prepared it asks for itself again every two seconds. Only a screen that has just arrived moves in.
+ * It carries the mark of the funds it shows, empty while there are none, for the page to ask for newer ones.
  */
-public record AppView(Tab tab, String chip, NetworkView network, boolean preparing, boolean entering, View screen)
-	implements View {
+public record AppView(Tab tab, String chip, NetworkView network, boolean preparing, boolean entering, View screen,
+	String shown) implements View {
 
 	public enum Tab {
 		DASHBOARD,
 		ACTIVITY,
 		ADDRESSES
+	}
+
+	/** A window that shows no funds. */
+	public AppView(final Tab tab, final String chip, final NetworkView network, final boolean preparing,
+		final boolean entering, final View screen) {
+
+		this(tab, chip, network, preparing, entering, screen, "");
 	}
 
 	public boolean on(final String name) {
