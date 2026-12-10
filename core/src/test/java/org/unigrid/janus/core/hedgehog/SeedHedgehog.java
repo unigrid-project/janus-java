@@ -21,7 +21,6 @@ import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Comparator;
@@ -116,7 +115,12 @@ public final class SeedHedgehog implements AutoCloseable {
 			final Path data = Files.createDirectories(dataFolder(setup.home()));
 
 			HedgehogLaunch.makeFolders(launch.environment());
-			Files.copy(setup.ledger(), data.resolve(LEDGER), StandardCopyOption.REPLACE_EXISTING);
+
+			/* A home started in again has it already, and Windows will not always let it be written over */
+			if (Files.notExists(data.resolve(LEDGER))) {
+				Files.copy(setup.ledger(), data.resolve(LEDGER));
+			}
+
 			return daemon.redirectErrorStream(true)
 				.redirectOutput(ProcessBuilder.Redirect.appendTo(launch.logFile().toFile())).start();
 		} catch (IOException e) {
