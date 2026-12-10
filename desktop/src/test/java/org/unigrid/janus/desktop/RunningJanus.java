@@ -19,6 +19,7 @@ package org.unigrid.janus.desktop;
 import com.microsoft.playwright.Browser;
 import com.microsoft.playwright.Page;
 import com.microsoft.playwright.Playwright;
+import com.microsoft.playwright.PlaywrightException;
 import java.awt.AWTException;
 import java.awt.HeadlessException;
 import java.awt.Rectangle;
@@ -165,7 +166,15 @@ final class RunningJanus implements AutoCloseable {
 	   page because the window, and the connection with it, goes away while Playwright would still be waiting. */
 	boolean quit() throws IOException, InterruptedException {
 		family.addAll(process.descendants().toList());
-		page.evaluate("document.querySelector('[data-window=close]').click()");
+
+		try {
+			page.evaluate("document.querySelector('[data-window=close]').click()");
+		} catch (PlaywrightException e) {
+			/* The window can be gone before the page has answered; that the process ends is checked below */
+			if (!e.getMessage().contains("has been closed")) {
+				throw e;
+			}
+		}
 
 		if (process.waitFor(STOP)) {
 			return true;
