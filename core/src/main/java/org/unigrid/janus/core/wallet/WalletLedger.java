@@ -159,9 +159,20 @@ public class WalletLedger {
 
 	/* A read that fails is left for the next time, as the wallet on screen is still as good as it was. */
 	private void readAgain(Path wallet, Promised before, int read) {
+		final long asked = System.nanoTime();
+
 		try {
-			if (before.isOutdatedBy(client.mints())) {
+			final List<Mint> now = client.mints();
+			final boolean outdated = before.isOutdatedBy(now);
+
+			log.info("Hedgehog listed {} mints after {} ms, new ones for this wallet: {}", now.size(),
+				(System.nanoTime() - asked) / 1_000_000, outdated
+			);
+
+			if (outdated) {
 				final Outcome outcome = attempt(wallet, UNTRACKED);
+
+				log.info("Read the wallet again: {}, kept: {}", outcome.state().phase(), read == generation);
 
 				if (outcome.state().phase() == Phase.LOADED) {
 					settle(read, outcome);
@@ -169,6 +180,9 @@ public class WalletLedger {
 			}
 		} catch (RuntimeException e) {
 			log.warn("The mint spork could not be read again", e);
+		} catch (Error e) {
+			log.error("The mint spork could not be read again", e);
+			throw e;
 		}
 	}
 
