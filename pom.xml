@@ -38,9 +38,9 @@
 		<maven.compiler.release>25</maven.compiler.release>
 		<lombok.version>1.18.48</lombok.version>
 		<!-- Oriel comes from JitPack, which builds it from its tags. A local build of Oriel is used instead with
-		     -Doriel.groupId=org.unigrid.oriel -Doriel.version=0.0.2-SNAPSHOT, the name and version it installs as. -->
+		     -Doriel.groupId=org.unigrid.oriel -Doriel.version=0.0.4-SNAPSHOT, the name and version it installs as. -->
 		<oriel.groupId>com.github.unigrid-project.oriel</oriel.groupId>
-		<oriel.version>0.0.2</oriel.version>
+		<oriel.version>0.0.3</oriel.version>
 		<jcef.version>146.0.10</jcef.version>
 		<picocli.version>4.7.7</picocli.version>
 		<weld.version>5.1.2.Final</weld.version>

@@ -34,7 +34,7 @@ To build against a checkout of Oriel instead, such as a change that is not relea
 yet, run `mvn install` in that checkout and name the coordinates it installs as, with
 the version from Oriel's own pom:
 ```
-mvn clean install -Doriel.groupId=org.unigrid.oriel -Doriel.version=0.0.2-SNAPSHOT
+mvn clean install -Doriel.groupId=org.unigrid.oriel -Doriel.version=0.0.4-SNAPSHOT
 ```
 
 The `desktop` module builds the native installers and is only part of the build
