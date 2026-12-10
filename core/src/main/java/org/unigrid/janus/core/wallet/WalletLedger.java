@@ -69,10 +69,9 @@ public class WalletLedger {
 
 	private final HedgehogClient client;
 	private final ZoneId zone;
-	private final ExecutorService worker = Executors.newSingleThreadExecutor(
-		Thread.ofPlatform().name("wallet-ledger").daemon().factory()
-	);
+	private final ExecutorService worker = Executors.newSingleThreadExecutor(this::reader);
 
+	private volatile Thread thread;
 	private volatile LedgerState state = LedgerState.IDLE;
 	private Future<?> reading = CompletableFuture.completedFuture(null);
 	private int generation;
@@ -109,11 +108,35 @@ public class WalletLedger {
 	 * that has changed. What was read stays in place until the new read has succeeded.
 	 */
 	public synchronized void refresh(final Path wallet) {
-		if (state.phase() == Phase.LOADED && reading.isDone()) {
-			final int read = generation;
-			final Promised before = promised;
+		if (state.phase() != Phase.LOADED) {
+			return;
+		}
 
-			reading = worker.submit(() -> readAgain(wallet, before, read));
+		if (!reading.isDone()) {
+			logWhereTheReadIs();
+			return;
+		}
+
+		final int read = generation;
+		final Promised before = promised;
+
+		reading = worker.submit(() -> readAgain(wallet, before, read));
+	}
+
+	private Thread reader(final Runnable work) {
+		thread = Thread.ofPlatform().name("wallet-ledger").daemon().unstarted(work);
+		return thread;
+	}
+
+	/* A read that never ends would leave the wallet as it is for good, so where it stands is worth knowing. */
+	private void logWhereTheReadIs() {
+		final Thread busy = thread;
+
+		if (busy != null) {
+			final Throwable where = new Throwable("Where the read is");
+
+			where.setStackTrace(busy.getStackTrace());
+			log.info("The last read of the wallet is still under way", where);
 		}
 	}
 
@@ -145,7 +168,7 @@ public class WalletLedger {
 				}
 			}
 		} catch (RuntimeException e) {
-			log.debug("The mint spork could not be read again", e);
+			log.warn("The mint spork could not be read again", e);
 		}
 	}
 
