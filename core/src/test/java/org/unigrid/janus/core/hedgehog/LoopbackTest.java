@@ -16,20 +16,35 @@
 
 package org.unigrid.janus.core.hedgehog;
 
+import java.net.DatagramSocket;
 import java.net.InetAddress;
 import java.net.ServerSocket;
+import java.net.SocketException;
 import java.util.Arrays;
 import java.util.concurrent.atomic.AtomicInteger;
 import net.jqwik.api.Example;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
 public class LoopbackTest {
 	@Example
 	public void shouldGiveAPortThatCanBeListenedOn() {
 		assertDoesNotThrow(() -> new ServerSocket(Loopback.free(), 1, InetAddress.getLoopbackAddress()).close());
+	}
+
+	@Example
+	public void shouldNotCountAPortAsFreeWhileADatagramSocketHoldsIt() throws SocketException {
+		try (DatagramSocket held = new DatagramSocket(0, InetAddress.getLoopbackAddress())) {
+			assertFalse(Loopback.isFreeForDatagrams(held.getLocalPort()));
+		}
+	}
+
+	@Example
+	public void shouldGiveAPortThatTakesDatagrams() {
+		assertDoesNotThrow(() -> new DatagramSocket(Loopback.free(), InetAddress.getLoopbackAddress()).close());
 	}
 
 	@Example

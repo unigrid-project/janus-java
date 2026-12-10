@@ -18,8 +18,10 @@ package org.unigrid.janus.core.hedgehog;
 
 import java.io.IOException;
 import java.io.UncheckedIOException;
+import java.net.DatagramSocket;
 import java.net.InetAddress;
 import java.net.ServerSocket;
+import java.net.SocketException;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
@@ -33,12 +35,28 @@ public final class Loopback {
 	private Loopback() {
 	}
 
-	/** A port nothing listened on a moment ago, which something else may still take before the test does. */
+	/**
+	 * A port nothing listened on a moment ago, for connections or for datagrams, which something else may still
+	 * take before the test does.
+	 */
 	public static int free() {
-		try (ServerSocket socket = new ServerSocket(0, 1, InetAddress.getLoopbackAddress())) {
-			return socket.getLocalPort();
-		} catch (IOException e) {
-			throw new UncheckedIOException("No port is free on the loopback address", e);
+		while (true) {
+			try (ServerSocket socket = new ServerSocket(0, 1, InetAddress.getLoopbackAddress())) {
+				if (isFreeForDatagrams(socket.getLocalPort())) {
+					return socket.getLocalPort();
+				}
+			} catch (IOException e) {
+				throw new UncheckedIOException("No port is free on the loopback address", e);
+			}
+		}
+	}
+
+	/* Hedgehog's peers talk over datagrams, whose ports are taken apart from those of connections. */
+	static boolean isFreeForDatagrams(final int port) {
+		try (DatagramSocket socket = new DatagramSocket(port, InetAddress.getLoopbackAddress())) {
+			return true;
+		} catch (SocketException e) {
+			return false;
 		}
 	}
 
