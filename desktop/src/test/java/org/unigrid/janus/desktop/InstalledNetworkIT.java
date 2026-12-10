@@ -94,13 +94,14 @@ public class InstalledNetworkIT {
 	 * showed Connected 50 to 56 seconds after they opened and Disconnected 65 to 70 seconds after the seeds were
 	 * killed; a window has three minutes for each, as a start depends on the computer more than the rest does.
 	 * Hedgehog gets as long to answer as a seed does, since unpacking its runtime is most of its start. A dashboard
-	 * asks for new mints every 30 seconds, and the ask after a mint starts the read the next one shows.
+	 * asks for new mints every 30 seconds, and the ask after a mint starts the read the next one shows. A Hedgehog
+	 * that turns the signed mint away is only sent it again after 3 minutes, so the mints get longer than that.
 	 */
 	private static final Duration WINDOWS_CONNECT = Duration.ofMinutes(3);
 	private static final Duration WINDOWS_DISCONNECT = Duration.ofMinutes(3);
 	private static final Duration HEDGEHOG_START = Duration.ofSeconds(60);
 	private static final Duration WALLETS_SHOWN = Duration.ofMinutes(1);
-	private static final Duration MINTS_SHOWN = Duration.ofMinutes(3);
+	private static final Duration MINTS_SHOWN = Duration.ofMinutes(5);
 
 	/*
 	 * Notes in a page when it asks for new mints or to be drawn again and what it is told, and when it is hidden or
