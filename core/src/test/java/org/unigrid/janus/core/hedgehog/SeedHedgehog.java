@@ -40,6 +40,7 @@ public final class SeedHedgehog implements AutoCloseable {
 	private static final String LOOPBACK = "127.0.0.1";
 	private static final String TOKEN_VARIABLE = "HEDGEHOG_REST_TOKEN";
 	private static final String LEDGER = "bootstrap.dat";
+	private static final String SPORKS = "spork.db";
 	private static final String LOG = "seed.log";
 	private static final Duration START_TIMEOUT = Duration.ofSeconds(60);
 	private static final Duration STOP_TIMEOUT = Duration.ofSeconds(5);
@@ -158,6 +159,11 @@ public final class SeedHedgehog implements AutoCloseable {
 	/** The file all that Hedgehog prints goes to, through every start in its home. */
 	public Path log() {
 		return setup.launch().logFile();
+	}
+
+	/** The file Hedgehog saves the sporks it holds to, from which it takes them again when it starts in its home. */
+	public Path sporks() {
+		return dataFolder(setup.home()).resolve(SPORKS);
 	}
 
 	public void join(final SeedHedgehog other) {
