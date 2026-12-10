@@ -122,12 +122,30 @@ public final class Board {
 
 	/** The second member co-signs the proposal of this digest at the node; returns what the command line said. */
 	public String cosign(final SeedHedgehog node, final String digest) {
+		awaitProposal(node, digest);
 		return run(node, cosigner, cosign(digest, firstVersion(node)));
 	}
 
-	/** The first member co-signs the proposal it made itself, which takes a second key to count. */
+	/** The first member co-signs the proposal it made at this node, which takes a second key to count. */
 	public String cosignOwnProposal(final SeedHedgehog node, final String digest) {
 		return run(node, proposer, cosign(digest, firstVersion(node)));
+	}
+
+	/* A proposal reaches the other nodes a moment after it was made, and a node takes no co-signature before then. */
+	private void awaitProposal(final SeedHedgehog node, final String digest) {
+		final Instant deadline = Instant.now().plus(timeout);
+
+		for (String pending = pending(node); !pending.contains(digest); pending = pending(node)) {
+			if (Instant.now().isAfter(deadline)) {
+				throw new IllegalStateException(node.address() + " did not hold the proposal " + digest
+					+ " within " + timeout.toSeconds() + " seconds; it holds:\n" + pending
+				);
+			}
+		}
+	}
+
+	private String pending(final SeedHedgehog node) {
+		return run(node, cosigner, List.of("gridspork-pending"));
 	}
 
 	/* A node that holds no mint spork yet is only given a first version of one, which a stored one would replace. */
