@@ -30,9 +30,11 @@ import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.nio.file.Path;
+import java.security.SecureRandom;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -43,12 +45,14 @@ import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import javax.imageio.ImageIO;
+import org.unigrid.janus.core.hedgehog.HedgehogClient;
 import org.unigrid.janus.core.hedgehog.HedgehogLaunch;
 import org.unigrid.oriel.window.BrowserWindow;
 
 /**
  * The installed Janus with its window open to a debugging connection, so a test can work it the way a person
- * would, and with Hedgehog told to trust the key the mocked bootstrap is signed with.
+ * would, and with Hedgehog told to trust the key the mocked bootstrap is signed with. Janus is given the token
+ * Hedgehog answers to, so a test can ask the Hedgehog it starts as well.
  */
 final class RunningJanus implements AutoCloseable {
 	private static final int PORT = 9333;
@@ -56,6 +60,8 @@ final class RunningJanus implements AutoCloseable {
 	private static final Duration STOP = Duration.ofMinutes(1);
 	private static final Duration POLL = Duration.ofSeconds(1);
 	private static final int OK = 200;
+	private static final int TOKEN_BYTES = 32;
+	private static final SecureRandom RANDOM = new SecureRandom();
 
 	/** What Playwright said to the browser of the latest start, written next to the logs. */
 	static final String PROTOCOL = "playwright.protocol";
@@ -65,16 +71,18 @@ final class RunningJanus implements AutoCloseable {
 	private final Page page;
 	private final List<Path> hedgehog;
 	private final Path threads;
+	private final String token;
 	private final List<ProcessHandle> family = new ArrayList<>();
 
 	private RunningJanus(final Process process, final Playwright playwright, final Page page,
-		final List<Path> hedgehog, final Path threads) {
+		final List<Path> hedgehog, final Path threads, final String token) {
 
 		this.process = process;
 		this.playwright = playwright;
 		this.page = page;
 		this.hedgehog = hedgehog;
 		this.threads = threads;
+		this.token = token;
 	}
 
 	/** Starts the launcher; the hedgehog folders are where Hedgehog's executables run from. */
@@ -94,11 +102,13 @@ final class RunningJanus implements AutoCloseable {
 		throws IOException, InterruptedException {
 
 		final String address = "http://127.0.0.1:" + debuggingPort;
+		final String token = newToken();
 		final ProcessBuilder builder = new ProcessBuilder(launcher.toString()).redirectErrorStream(true)
 			.redirectOutput(ProcessBuilder.Redirect.appendTo(log.toFile()));
 
 		builder.environment().put("JAVA_TOOL_OPTIONS", "-D" + BrowserWindow.DEBUGGING_PORT + "=" + debuggingPort
 			+ " -D" + HedgehogLaunch.NETWORK_KEYS + "=" + networkKeys + options(properties));
+		builder.environment().put(HedgehogClient.TOKEN_VARIABLE, token);
 
 		final Process process = builder.start();
 		final Path threads = log.resolveSibling(log.getFileName() + ".threads");
@@ -116,7 +126,7 @@ final class RunningJanus implements AutoCloseable {
 			final Browser browser = playwright.chromium().connectOverCDP(address);
 
 			return new RunningJanus(process, playwright, awaitPage(browser, address,
-				log.resolveSibling(log.getFileName() + ".png")), hedgehog, threads);
+				log.resolveSibling(log.getFileName() + ".png")), hedgehog, threads, token);
 		} catch (IOException | InterruptedException | RuntimeException e) {
 			if (process.isAlive()) {
 				dumpThreads(process, threads);
@@ -133,8 +143,22 @@ final class RunningJanus implements AutoCloseable {
 			+ "\"").collect(Collectors.joining());
 	}
 
+	private static String newToken() {
+		final byte[] bytes = new byte[TOKEN_BYTES];
+
+		RANDOM.nextBytes(bytes);
+		return HexFormat.of().formatHex(bytes);
+	}
+
 	Page page() {
 		return page;
+	}
+
+	/** A client for the Hedgehog this Janus started with its REST interface at this port, to be closed after. */
+	HedgehogClient hedgehog(final int restPort) {
+		return HedgehogClient.of(URI.create("https://127.0.0.1:" + restPort),
+			Map.of(HedgehogClient.TOKEN_VARIABLE, token)
+		);
 	}
 
 	/* Closed from the page, the way a person closes it, so quitting is tested too. The click is dispatched by the
