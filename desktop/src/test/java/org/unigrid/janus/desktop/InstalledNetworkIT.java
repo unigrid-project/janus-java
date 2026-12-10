@@ -21,6 +21,7 @@ import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.SecureRandom;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
@@ -28,6 +29,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Predicate;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import org.junit.jupiter.api.AfterEach;
@@ -39,7 +41,12 @@ import org.junit.jupiter.api.extension.RegisterExtension;
 import org.junit.jupiter.api.extension.TestExecutionExceptionHandler;
 import org.junit.jupiter.api.io.TempDir;
 import org.unigrid.janus.core.ChosenWallet;
+import org.unigrid.janus.core.evm.EvmWallet;
+import org.unigrid.janus.core.evm.EvmWalletStore;
+import org.unigrid.janus.core.evm.Mnemonic;
+import org.unigrid.janus.core.evm.SeedVault;
 import org.unigrid.janus.core.hedgehog.Board;
+import org.unigrid.janus.core.hedgehog.Board.Grant;
 import org.unigrid.janus.core.hedgehog.HedgehogLaunch;
 import org.unigrid.janus.core.hedgehog.HedgehogLocation;
 import org.unigrid.janus.core.hedgehog.Loopback;
@@ -52,10 +59,12 @@ import static org.junit.jupiter.api.Assertions.fail;
 
 /**
  * Two installed wallets, each in a window of its own, on a network of two seeds of the real Hedgehog on the loopback
- * address of this computer. The top bar of each window says the wallet is connected while a seed is there and
- * disconnected once both are gone. Each window has a home of its own, so the two share neither the wallet they open
- * on nor Hedgehog's files, and settings of its own that name both seeds. It installs software and opens windows, so
- * it runs only where janus.installed-wallet is true, which only the workflow sets.
+ * address of this computer: a legacy wallet and an EVM one. The top bar of each window says the wallet is connected
+ * while a seed is there and disconnected once both are gone. In between, the board of the network mints to both
+ * wallets, and each dashboard shows what it was minted without being asked to. Each window has a home of its own, so
+ * the two share neither the wallet they open on nor Hedgehog's files, and settings of its own that name both seeds.
+ * It installs software and opens windows, so it runs only where janus.installed-wallet is true, which only the
+ * workflow sets.
  */
 @EnabledIfSystemProperty(named = "janus.installed-wallet", matches = "true")
 @Timeout(value = 20, unit = TimeUnit.MINUTES)
@@ -64,25 +73,58 @@ public class InstalledNetworkIT {
 	private static final Path EVIDENCE = Path.of("target", "installed-wallet", "network").toAbsolutePath();
 	private static final String LOOPBACK = "127.0.0.1";
 	private static final String PILL = ".app__chip--network .app__state";
+	private static final String TOTAL = ".dashboard__total";
+	private static final String AWAITING = ".dashboard__awaiting";
 	private static final String CONNECTED = "Connected";
 	private static final String DISCONNECTED = "Disconnected";
+	private static final String ABANDON = "abandon abandon abandon abandon abandon abandon abandon abandon abandon "
+		+ "abandon abandon about";
 	private static final Duration POLL = Duration.ofSeconds(5);
 	private static final int LOG_TAIL = 20;
+	private static final int SCRYPT_COST = 16;
+
+	/* The chain of the mocked ledger never moves past its tip, so a legacy mint above it is due and one at it never. */
+	private static final int TIP = MockBootstrap.tip(MockBootstrap.HISTORY);
 
 	/*
 	 * The pill shows once Hedgehog is ready and has answered, and asks again every ten seconds. On Linux both windows
 	 * showed Connected 50 to 56 seconds after they opened and Disconnected 65 to 70 seconds after the seeds were
 	 * killed; a window has three minutes for each, as a start depends on the computer more than the rest does.
-	 * Hedgehog gets as long to answer as a seed does, since unpacking its runtime is most of its start.
+	 * Hedgehog gets as long to answer as a seed does, since unpacking its runtime is most of its start. A dashboard
+	 * asks for new mints every 30 seconds, and the ask after a mint starts the read the next one shows.
 	 */
 	private static final Duration WINDOWS_CONNECT = Duration.ofMinutes(3);
 	private static final Duration WINDOWS_DISCONNECT = Duration.ofMinutes(3);
 	private static final Duration HEDGEHOG_START = Duration.ofSeconds(60);
+	private static final Duration WALLETS_SHOWN = Duration.ofMinutes(1);
+	private static final Duration MINTS_SHOWN = Duration.ofSeconds(90);
 
-	/* A window as the test runs it: the installed Janus, the folder its evidence goes to and Hedgehog's log. */
-	private record Window(String name, RunningJanus janus, Path evidence, Path hedgehogLog) {
+	/* What a dashboard shows: its total and the line on what awaits a mint, which is gone while nothing does. */
+	private record Funds(String total, String awaiting) {
+	}
+
+	/* The wallet a window opens on, put into its home before it starts. */
+	private interface Choice {
+		Path wallet(Path home) throws IOException;
+	}
+
+	/*
+	 * A window as the test runs it: the installed Janus, the folder its evidence goes to, Hedgehog's log, and what
+	 * its dashboard is to show before the board mints and after.
+	 */
+	private record Window(String name, RunningJanus janus, Path evidence, Path hedgehogLog, Funds unminted,
+		Funds minted) {
+
 		String pill() {
-			return String.join("", janus.page().locator(PILL).allTextContents());
+			return text(PILL);
+		}
+
+		Funds funds() {
+			return new Funds(text(TOTAL).replaceAll("\\s", ""), text(AWAITING).replaceAll("\\s+", " ").strip());
+		}
+
+		private String text(final String selector) {
+			return String.join("", janus.page().locator(selector).allTextContents());
 		}
 	}
 
@@ -102,6 +144,8 @@ public class InstalledNetworkIT {
 
 	private static Path launcher;
 	private static Path wallet;
+	private static String legacyAddress;
+	private static EvmWallet evmWallet;
 	private static Path ledger;
 	private static Board board;
 	private static String networkKeys;
@@ -117,8 +161,8 @@ public class InstalledNetworkIT {
 	};
 
 	/*
-	 * The ledger holds the wallet's first address, so each window has a wallet to show while it waits, and is signed
-	 * by the first of two board keys the network trusts.
+	 * The ledger holds the legacy wallet's first address, so that window has a wallet to show while it waits, and is
+	 * signed by the first member of the board that mints. The EVM wallet is read without its password.
 	 */
 	@BeforeAll
 	static void installOverAMockedLedger() throws Exception {
@@ -131,10 +175,10 @@ public class InstalledNetworkIT {
 			Files.copy(in, wallet);
 		}
 
+		legacyAddress = LegacyWallet.addresses(wallet).first();
+		evmWallet = EvmWallet.create(Mnemonic.parse(ABANDON), "pw", new SeedVault(new SecureRandom(), SCRYPT_COST));
 		networkKeys = board.networkKeys();
-		MockBootstrap.write(ledger, LegacyWallet.addresses(wallet).first(), MockBootstrap.HISTORY,
-			board.ledgerKeys()
-		);
+		MockBootstrap.write(ledger, legacyAddress, MockBootstrap.HISTORY, board.ledgerKeys());
 		launcher = Installation.install(DIST, scratch, EVIDENCE);
 	}
 
@@ -146,15 +190,34 @@ public class InstalledNetworkIT {
 		}
 	}
 
+	/* The legacy wallet is minted to above the tip of its chain and at it, which the chain has passed already. */
 	@Test
 	public void shouldShowEachWindowConnectedWhileASeedIsThereAndDisconnectedOnceBothAreGone() throws Exception {
 		startTheSeeds();
 		openTheWindows();
 
-		await(Since.now("the windows opened"), WINDOWS_CONNECT, CONNECTED);
+		await(Since.now("the windows opened"), WINDOWS_CONNECT, window -> CONNECTED.equals(window.pill()),
+			CONNECTED
+		);
+		await(Since.now("both windows were connected"), WALLETS_SHOWN,
+			window -> window.unminted().equals(window.funds()), "their wallets before the board minted"
+		);
+
+		final Since asked = Since.now("the board was asked to mint");
+
+		board.mint(first, second, Grant.evm(evmWallet.addresses().getFirst(), Instant.EPOCH, 40),
+			Grant.legacy(legacyAddress, TIP + 1, 25), Grant.legacy(legacyAddress, TIP, 7)
+		);
+		System.out.println("The board minted " + asked.took().toSeconds() + " seconds after " + asked.what());
+		await(Since.now("the board minted"), MINTS_SHOWN, window -> window.minted().equals(window.funds()),
+			"what the board minted"
+		);
+
 		first.kill();
 		second.kill();
-		await(Since.now("both seeds were killed"), WINDOWS_DISCONNECT, DISCONNECTED);
+		await(Since.now("both seeds were killed"), WINDOWS_DISCONNECT, window -> DISCONNECTED.equals(window.pill()),
+			DISCONNECTED
+		);
 
 		for (final Window window : windows) {
 			assertTrue(window.janus().quit(), window.name() + " kept running after its window was closed");
@@ -174,11 +237,18 @@ public class InstalledNetworkIT {
 		));
 	}
 
+	/* The legacy wallet holds 480 from its history; the EVM one holds nothing until the board mints to it. */
 	private void openTheWindows() throws IOException, InterruptedException {
 		final int[] ports = Loopback.withFreePorts(4, given -> given);
 
-		windows.add(open("first-window", 9333, ports[0], ports[1]));
-		windows.add(open("second-window", 9334, ports[2], ports[3]));
+		windows.add(open("legacy-window", 9333, ports[0], ports[1],
+			home -> Files.copy(wallet, home.resolve("wallet.dat")), new Funds("480.00", ""),
+			new Funds("505.00", "Includes 25.00 UGD awaiting mint")
+		));
+		windows.add(open("evm-window", 9334, ports[2], ports[3],
+			home -> new EvmWalletStore(home.resolve(".janus").resolve("wallets")).save(evmWallet),
+			new Funds("0.00", ""), new Funds("40.00", "Includes 40.00 UGD awaiting mint")
+		));
 	}
 
 	/*
@@ -186,17 +256,15 @@ public class InstalledNetworkIT {
 	 * home of its own, where Hedgehog finds the ledger already so that none is downloaded. Hedgehog is the one the
 	 * seeds run, so neither window downloads it.
 	 */
-	private Window open(final String name, final int debuggingPort, final int restPort, final int netPort)
-		throws IOException, InterruptedException {
+	private Window open(final String name, final int debuggingPort, final int restPort, final int netPort,
+		final Choice choice, final Funds unminted, final Funds minted) throws IOException, InterruptedException {
 
 		final Path home = Files.createDirectories(scratch.resolve(name));
 		final Path folder = Files.createDirectories(EVIDENCE.resolve(name));
-		final Path backup = home.resolve("wallet.dat");
 		final Path hedgehogLog = folder.resolve("hedgehog.log");
 		final Map<String, String> settings = new LinkedHashMap<>();
 
-		Files.copy(wallet, backup);
-		new ChosenWallet(home.resolve(".janus").resolve("wallet")).remember(backup);
+		new ChosenWallet(home.resolve(".janus").resolve("wallet")).remember(choice.wallet(home));
 		Files.copy(ledger, Files.createDirectories(SeedHedgehog.dataFolder(home)).resolve("bootstrap.dat"));
 
 		settings.put("user.home", home.toString());
@@ -210,14 +278,19 @@ public class InstalledNetworkIT {
 
 		return new Window(name, RunningJanus.start(launcher, networkKeys, folder.resolve("janus.log"), List.of(home),
 			debuggingPort, settings
-		), folder, hedgehogLog);
+		), folder, hedgehogLog, unminted, minted);
 	}
 
-	/* Waits for every window to show the state, failing with what the network looks like when one does not. */
-	private void await(final Since since, final Duration deadline, final String state) throws InterruptedException {
-		while (!windows.stream().allMatch(window -> state.equals(window.pill()))) {
+	/*
+	 * Waits for every window to show what it is to, read off the page as it stands, failing with what the network
+	 * looks like when one does not.
+	 */
+	private void await(final Since since, final Duration deadline, final Predicate<Window> shown, final String what)
+		throws InterruptedException {
+
+		while (!windows.stream().allMatch(shown)) {
 			if (since.took().compareTo(deadline) > 0) {
-				fail("The windows did not all show " + state + " within " + deadline.toSeconds()
+				fail("The windows did not all show " + what + " within " + deadline.toSeconds()
 					+ " seconds after " + since.what() + network()
 				);
 			}
@@ -225,22 +298,33 @@ public class InstalledNetworkIT {
 			Thread.sleep(POLL);
 		}
 
-		System.out.println("Both windows showed " + state + " " + since.took().toSeconds() + " seconds after "
+		System.out.println("Both windows showed " + what + " " + since.took().toSeconds() + " seconds after "
 			+ since.what());
 	}
 
-	/* What each seed lists as its nodes and what each window shows, along with the end of each Hedgehog's log. */
+	/*
+	 * What each seed lists as its nodes and mints, and what each window shows, along with the end of each Hedgehog's
+	 * log.
+	 */
 	private String network() {
 		final Stream<String> seeds = Stream.of(first, second).map(seed -> "seed " + seed.address() + " lists "
-			+ seed.peers() + "\nthe end of its log:\n" + tail(seed.log())
+			+ seed.peers() + "\nholds the mints " + mints(seed) + "\nthe end of its log:\n" + tail(seed.log())
 		);
 		final Stream<String> shown = windows.stream().map(window -> window.name() + " shows "
-			+ (window.pill().isEmpty() ? "no pill" : window.pill()) + "\nthe end of its Hedgehog's log:\n"
-			+ tail(window.hedgehogLog())
+			+ (window.pill().isEmpty() ? "no pill" : window.pill()) + " and " + window.funds()
+			+ "\nthe end of its Hedgehog's log:\n" + tail(window.hedgehogLog())
 		);
 
 		return Stream.concat(seeds, shown)
 			.collect(Collectors.joining("\n", "\nWhat the network looked like:\n", ""));
+	}
+
+	private static String mints(final SeedHedgehog seed) {
+		try {
+			return seed.client().mints().toString();
+		} catch (RuntimeException e) {
+			return "it cannot tell, as " + e.getMessage();
+		}
 	}
 
 	private static String tail(final Path log) {
