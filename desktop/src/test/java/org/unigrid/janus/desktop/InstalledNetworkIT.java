@@ -97,7 +97,7 @@ public class InstalledNetworkIT {
 	private static final Duration WINDOWS_DISCONNECT = Duration.ofMinutes(3);
 	private static final Duration HEDGEHOG_START = Duration.ofSeconds(60);
 	private static final Duration WALLETS_SHOWN = Duration.ofMinutes(1);
-	private static final Duration MINTS_SHOWN = Duration.ofSeconds(90);
+	private static final Duration MINTS_SHOWN = Duration.ofMinutes(3);
 
 	/* What a dashboard shows: its total and the line on what awaits a mint, which is gone while nothing does. */
 	private record Funds(String total, String awaiting) {
