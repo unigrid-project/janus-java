@@ -45,9 +45,10 @@
 			</div>
 		</header>
 
-		<!-- Looks every so often for mints that came since the wallet was read. Only a page that shows funds asks. -->
+		<!-- Looks every so often for mints that came since the wallet was read. Its own element is included too, as a
+			page before the wallet has no mark of funds and htmx reports an include that matches nothing. -->
 		<span class="refresh" hidden hx-post="/action/wallet-refresh"
-			hx-trigger="every 30s [document.getElementById('shown')]" hx-include="#shown" hx-swap="innerHTML"></span>
+			hx-trigger="every 30s" hx-include="#shown, .refresh" hx-swap="innerHTML"></span>
 
 		<main data-failure-host>
 			<th:block th:with="view=${view.content()}">
